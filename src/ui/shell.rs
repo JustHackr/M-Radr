@@ -301,6 +301,10 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
     if app.flat_bg {
         painter.rect_filled(screen, 0.0, base_color(app));
         theme::set_behind(base_color(app));
+        let skin = app.active_skin();
+        if skin != super::skin::ActiveSkin::None || app.theme_custom.custom_wallpaper.is_some() {
+            super::skin::paint_skin_atmosphere(&painter, screen, skin, &app.theme_custom, app.accent_color(), now);
+        }
         return;
     }
     let mode = page_mode(look);
@@ -756,6 +760,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let p = app.page.clone();
     let logged_in = app.logged_in;
     let settings_open = app.settings_open;
+    let p4_nav = app.active_skin() == super::skin::ActiveSkin::Persona4;
     let nav = |ui: &mut Ui, glyph: char, label: &str, page: Page, selected: bool, go_to: &mut Option<Page>| {
         // Settings open over the page, the page's row isn't the one you're on.
         let selected = selected && (page == Page::Settings || !settings_open);
@@ -792,6 +797,17 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         let rect = rect.shrink2(vec2(item.side_margin, 0.0));
         let fill_rect = if item.hover_zoom != 1.0 { Rect::from_center_size(rect.center(), rect.size() * (1.0 + (item.hover_zoom - 1.0) * h)) } else { rect };
         let icon_fg = nav_bg(ui, look, fill_rect, h, s);
+        if p4_nav && (h > 0.05 || s > 0.05) {
+            let tri_a = (h.max(s)).clamp(0.0, 1.0);
+            let tri_c = theme::with_alpha(look.accent, tri_a);
+            let ty = fill_rect.center().y;
+            let tx = fill_rect.left() - 6.0;
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![pos2(tx, ty - 5.0), pos2(tx + 7.0, ty), pos2(tx, ty + 5.0)],
+                tri_c,
+                egui::Stroke::NONE,
+            ));
+        }
         if item.press > 0.0 && resp.is_pointer_button_down_on() {
             ui.painter().rect_filled(rect, look.radius, theme::glass(item.press));
         }
@@ -1339,6 +1355,12 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
             let top = crate::preset::colour(&tb.band_color).filter(|_| flat.is_none()).map_or(shade(a * on), |c| theme::with_alpha(c, a * on));
             smooth_vgradient(ui.painter(), band, top, Color32::TRANSPARENT);
         }
+    }
+    if app.active_skin() == super::skin::ActiveSkin::PioneerVfd && !theme::light() {
+        let r = ui.max_rect();
+        let screen = ui.ctx().content_rect();
+        let band = Rect::from_min_max(pos2(screen.left(), screen.top()), pos2(screen.right(), r.top() + search_h + 10.0));
+        super::skin::paint_pioneer_top_bezel(ui.painter(), band, &app.theme_custom, app.accent_color());
     }
     if let Some(max) = tb.capsule_px {
         let r = ui.max_rect();
@@ -2368,6 +2390,99 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
             .unwrap_or(0.0)
     };
     let pos = app.seek_drag.unwrap_or(status.position_smooth().as_secs_f32()).min(total.max(0.0));
+    if app.active_skin() == super::skin::ActiveSkin::PioneerVfd {
+        let dt = ui.input(|i| i.unstable_dt).clamp(0.004, 0.05);
+        let features = app.vis_analyzer.update(&app.audio.status.tap, dt, playing);
+        let accent_now = app.accent_color();
+        let track_title = track.as_ref().map_or("", |t| t.title.as_str());
+        let track_artist = track.as_ref().map(crate::model::Track::artist_line).unwrap_or_default();
+        let liked = app.heard_liked();
+        let (repeat_label, repeat_active) = match app.queue.repeat {
+            Repeat::Off => ("OFF", false),
+            Repeat::All => ("ALL", true),
+            Repeat::One => ("ONE", true),
+        };
+        let mix_on = app.page_list().is_some_and(|id| app.mix_store.is_enabled(id));
+        let deck_act = super::skin::paint_pioneer_deck(
+            ui,
+            full,
+            &mut app.theme_custom,
+            super::skin::PioneerDeckInput {
+                title: track_title,
+                artist: &track_artist,
+                playing,
+                live,
+                pos_secs: pos,
+                total_secs: total,
+                volume: app.audio.volume(),
+                shuffle: app.queue.shuffled(),
+                repeat_label,
+                repeat_active,
+                liked,
+                mix_on,
+                queue_open: app.queue_open,
+                np_open: app.np_open,
+                accent: accent_now,
+                audio: &features,
+                now,
+            },
+        );
+        if playing && app.theme_custom.vfd_oel != super::skin::VfdOelMode::Off {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        if deck_act.toggle_play {
+            app.toggle();
+        }
+        if deck_act.prev {
+            app.prev();
+        }
+        if deck_act.next {
+            app.next();
+        }
+        if deck_act.toggle_shuffle {
+            let next = if app.queue.shuffled() { super::ShuffleState::Off } else { super::ShuffleState::On };
+            app.actions.push(Action::SetShuffleMode(next));
+        }
+        if deck_act.cycle_repeat {
+            app.queue.repeat = app.queue.repeat.next();
+        }
+        if deck_act.toggle_like && let Some(action) = app.heard_like_action(!liked) {
+            app.actions.push(action);
+        }
+        if deck_act.toggle_queue {
+            app.queue_open = !app.queue_open;
+        }
+        if deck_act.toggle_now_playing {
+            app.actions.push(Action::OpenNowPlaying(!app.np_open));
+        }
+        if deck_act.open_home {
+            app.np_open = false;
+            app.actions.push(Action::Go(Page::Home));
+        }
+        if deck_act.open_theme_mod {
+            app.np_open = false;
+            app.settings_tab = super::pages::SettingsTab::Themes;
+            app.settings_open = true;
+        }
+        if let Some(v) = deck_act.set_volume {
+            app.theme_custom.vfd_att_muted = false;
+            app.audio.set_volume(v);
+        }
+        if let Some(seek_t) = deck_act.seek_secs {
+            app.actions.push(Action::Seek(seek_t));
+        }
+        if deck_act.toggle_att {
+            let next = !app.theme_custom.vfd_att_muted;
+            app.theme_custom.vfd_att_muted = next;
+            if next {
+                app.theme_custom.vfd_pre_att_vol = app.audio.volume().max(0.05);
+                app.audio.set_volume(0.0);
+            } else {
+                app.audio.set_volume(app.theme_custom.vfd_pre_att_vol.clamp(0.05, 1.0));
+            }
+        }
+        return;
+    }
 
     // The cover showing through the bar while now playing is closed, under the progress line.
     // Its blurred colours: the picture itself, stretched across a thin bar, is an unreadable crop.
@@ -3160,7 +3275,8 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     }
 
     // Right: time, volume, lyrics, queue, expand
-    let mut rx = row.right();
+    let p4_arcana = app.active_skin() == super::skin::ActiveSkin::Persona4 && app.theme_custom.p4_dialog_bar && full.width() > 680.0 && track.is_some();
+    let mut rx = row.right() - if p4_arcana { 94.0 } else { 0.0 };
     let size = 18.0 * bar_scale;
     // The button is the icon's size plus 16: centred, whatever the theme scales it to. No
     // wider than the step to the next, so a big icon doesn't take the next one's clicks.
@@ -3307,26 +3423,13 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     }
     let skin = app.active_skin();
     let accent_now = app.accent_color();
-    match skin {
-        super::skin::ActiveSkin::Persona4 if app.theme_custom.p4_dialog_bar => {
-            let artist_name = track.as_ref().map(crate::model::Track::artist_line).unwrap_or_default();
-            super::skin::paint_p4_dialog_nameplate(ui.painter(), full, &artist_name, accent_now);
+    if skin == super::skin::ActiveSkin::Persona4 && app.theme_custom.p4_dialog_bar {
+        let artist_name = track.as_ref().map(crate::model::Track::artist_line).unwrap_or_default();
+        let tid = track.as_ref().map_or("", |t| t.id.as_str());
+        let thumbs = track.as_ref().map_or(&[][..], |t| t.thumbs.as_slice());
+        if super::skin::paint_p4_dialog_overlay(ui, full, &artist_name, tid, thumbs, accent_now) {
+            app.actions.push(Action::OpenNowPlaying(!app.np_open));
         }
-        super::skin::ActiveSkin::PioneerVfd => {
-            super::skin::paint_vfd_faceplate(ui.painter(), full, &app.theme_custom, accent_now);
-            let dt = ui.input(|i| i.unstable_dt).clamp(0.004, 0.05);
-            let features = app.vis_analyzer.update(&app.audio.status.tap, dt, playing);
-            if let Some(att_muted) = super::skin::paint_vfd_bar_oel(ui, full, &mut app.theme_custom, accent_now, &features, now, playing) {
-                app.theme_custom.vfd_att_muted = att_muted;
-                if att_muted {
-                    app.theme_custom.vfd_pre_att_vol = app.audio.volume().max(0.05);
-                    app.audio.set_volume(0.0);
-                } else {
-                    app.audio.set_volume(app.theme_custom.vfd_pre_att_vol.clamp(0.05, 1.0));
-                }
-            }
-        }
-        _ => {}
     }
 }
 

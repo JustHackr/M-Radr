@@ -2152,6 +2152,14 @@ pub(super) fn set_quick_add(ctx: &egui::Context, playlist: Option<String>) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("quick-add"), playlist));
 }
 
+pub(super) fn set_plaque_accent(ctx: &egui::Context, accent: Option<Color32>) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("shelf-plaque-accent"), accent));
+}
+
+pub(super) fn plaque_accent(ctx: &egui::Context) -> Option<Color32> {
+    ctx.data(|d| d.get_temp::<Option<Color32>>(egui::Id::unique("shelf-plaque-accent"))).flatten()
+}
+
 /// A song menu's Add to playlist, `resp`, `picked` or not: it asks which, and Ctrl+click
 /// (Cmd on macOS) adds to the playlist picked last, which its tooltip names.
 fn add_to_playlist(ui: &Ui, resp: Response, picked: bool, t: &Track, acts: &mut Vec<Action>) {
@@ -3486,7 +3494,12 @@ pub fn shelf_header_buttons(ui: &mut Ui, title: &str, strap: Option<&str>, strap
             if let Some(s) = strap {
                 ui.label(egui::RichText::new(s.to_uppercase()).font(theme::semibold(12.0)).color(theme::with_alpha(theme::text_dim(), look.strap_alpha)));
             }
-            ui.label(heading);
+            if let Some(plaque) = plaque_accent(ui.ctx()) {
+                let g = ui.painter().layout_no_wrap(title.to_owned(), theme::weighted(look.heading_weight, look.heading_px), Color32::from_rgb(11, 10, 6));
+                super::skin::paint_p4_shelf_plaque(ui, g, plaque);
+            } else {
+                ui.label(heading);
+            }
         });
         if arrows.is_some() || !buttons.is_empty() || hide.is_some() {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

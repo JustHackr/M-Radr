@@ -999,6 +999,8 @@ static MEDIUM: std::sync::LazyLock<FontFamily> = std::sync::LazyLock::new(|| Fon
 static LIGHT_FACE: std::sync::LazyLock<FontFamily> = std::sync::LazyLock::new(|| FontFamily::Name("light".into()));
 static EXTRA_BOLD: std::sync::LazyLock<FontFamily> = std::sync::LazyLock::new(|| FontFamily::Name("extrabold".into()));
 static ICONS: std::sync::LazyLock<FontFamily> = std::sync::LazyLock::new(|| FontFamily::Name("icons".into()));
+static NEUROPOL: std::sync::LazyLock<FontFamily> = std::sync::LazyLock::new(|| FontFamily::Name("neuropol-2".into()));
+static MUSIEER: std::sync::LazyLock<FontFamily> = std::sync::LazyLock::new(|| FontFamily::Name("musieer-0".into()));
 
 pub fn semibold(size: f32) -> FontId {
     if crate::preset::active().app.all_bold {
@@ -1024,6 +1026,12 @@ pub fn bold(size: f32) -> FontId {
 }
 pub fn icon_font(size: f32) -> FontId {
     FontId::new(size, ICONS.clone())
+}
+pub fn neuropol(size: f32) -> FontId {
+    FontId::new(size, NEUROPOL.clone())
+}
+pub fn musieer(size: f32) -> FontId {
+    FontId::new(size, MUSIEER.clone())
 }
 
 /// Lucide icons (ISC), subset to the glyphs used here.
@@ -1143,10 +1151,24 @@ const LYRIC_FONTS: &[(&str, [&[u8]; 5])] = &[
         include_bytes!("../assets/fonts/InstrumentSans-Medium.ttf"),
         include_bytes!("../assets/fonts/InstrumentSans-Regular.ttf"),
     ]),
+    ("neuropol", [
+        include_bytes!("../assets/skins/Neuropol-Regular.ttf"),
+        include_bytes!("../assets/skins/Neuropol-Regular.ttf"),
+        include_bytes!("../assets/skins/Neuropol-Regular.ttf"),
+        include_bytes!("../assets/skins/Neuropol-Regular.ttf"),
+        include_bytes!("../assets/skins/Neuropol-Regular.ttf"),
+    ]),
+    ("musieer", [
+        include_bytes!("../assets/skins/Musieer.ttf"),
+        include_bytes!("../assets/skins/Musieer.ttf"),
+        include_bytes!("../assets/skins/Musieer.ttf"),
+        include_bytes!("../assets/skins/Musieer.ttf"),
+        include_bytes!("../assets/skins/Musieer.ttf"),
+    ]),
 ];
 
 /// The bundled faces, by the names the font setting shows and stores.
-pub const BUNDLED_FONTS: &[&str] = &["Inter", "DM Sans", "Figtree", "Google Sans Flex", "Instrument Sans"];
+pub const BUNDLED_FONTS: &[&str] = &["Inter", "DM Sans", "Figtree", "Google Sans Flex", "Instrument Sans", "Neuropol", "Musieer"];
 
 /// The bundled font a preset font name refers to. Fonts that can't be bundled (SF Pro,
 /// Spotify's) map to the closest open one; unknown names to Inter.
@@ -1156,6 +1178,8 @@ fn lyric_key(name: &str) -> Option<&'static str> {
         "googlesansflex" | "googlesans" => "googlesansflex",
         "figtree" | "spotifymixuititle" | "spotifymix" | "circular" => "figtree",
         "switzer" | "instrumentsans" => "instrumentsans",
+        "neuropol" | "pvfdneuropol" => "neuropol",
+        "musieer" | "pvfdmusieer" => "musieer",
         _ => return None,
     })
 }

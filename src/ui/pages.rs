@@ -7754,25 +7754,27 @@ fn built_in_picture(id: &str) -> Option<egui::ImageSource<'static>> {
     }
 }
 
-/// Shared Theme & 1:1 Skin Customizer panel rendered in Settings › Themes and in
+/// Shared Theme & UI Modding Studio panel rendered in Settings › Themes and in
 /// Player Mode's top-right Theme popover.
 pub(super) fn theme_customizer_body(app: &mut App, ui: &mut Ui) {
-    use super::skin::{ActiveSkin, P4Wallpaper, VfdChrome, VfdGlow, VfdOelMode, VfdTint};
+    use super::skin::{ActiveSkin, P4Wallpaper, UiFontMod, VfdChrome, VfdGlow, VfdOelMode, VfdTint};
     let skin = app.active_skin();
     ui.label(RichText::new("Presets").font(theme::semibold(12.5)).color(theme::text_dim()));
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
         for p in crate::preset::all() {
-            if pill(ui, &p.name, None, app.theme_id == p.id).clicked() {
+            if pill(ui, &p.name, None, app.theme_id == p.id && app.theme_custom.skin_override.is_none()).clicked() {
                 app.theme_id = p.id.clone();
+                app.theme_custom.skin_override = None;
                 app.art_key = None;
                 app.request_art();
             }
         }
         for p in crate::preset::installed() {
-            if pill(ui, &p.name, None, app.theme_id == p.id).clicked() {
+            if pill(ui, &p.name, None, app.theme_id == p.id && app.theme_custom.skin_override.is_none()).clicked() {
                 app.theme_id = p.id.clone();
+                app.theme_custom.skin_override = None;
                 app.art_key = None;
                 app.request_art();
             }
@@ -7780,8 +7782,81 @@ pub(super) fn theme_customizer_body(app: &mut App, ui: &mut Ui) {
     });
 
     ui.add_space(10.0);
-    ui.label(RichText::new("Appearance & Overlays").font(theme::semibold(12.5)).color(theme::text_dim()));
+    ui.label(RichText::new("UI Modding & Overrides").font(theme::semibold(12.5)).color(theme::text_dim()));
     ui.add_space(4.0);
+    ui.label(RichText::new("Shell Skin Layout").font(theme::regular(12.0)).color(theme::text_faint()));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+        if pill(ui, "Auto (Preset)", None, app.theme_custom.skin_override.is_none()).clicked() {
+            app.theme_custom.skin_override = None;
+        }
+        for s in ActiveSkin::ALL {
+            if pill(ui, s.label(), None, app.theme_custom.skin_override == Some(s)).clicked() {
+                app.theme_custom.skin_override = Some(s);
+            }
+        }
+    });
+
+    ui.add_space(6.0);
+    ui.label(RichText::new("UI Typeface Mod").font(theme::regular(12.0)).color(theme::text_faint()));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+        for f in UiFontMod::ALL {
+            if pill(ui, f.label(), None, app.theme_custom.ui_font == f).clicked() {
+                app.theme_custom.ui_font = f;
+                theme::set_font_choice(f.font_name());
+                app.chrome_applied = Some(String::new());
+            }
+        }
+    });
+
+    ui.add_space(6.0);
+    ui.label(RichText::new("Custom Window Wallpaper").font(theme::regular(12.0)).color(theme::text_faint()));
+    let wp_slot_id = egui::Id::unique("custom-wp-pick");
+    let wp_slot = ui.ctx().data_mut(|d| {
+        d.get_temp_mut_or_insert_with::<std::sync::Arc<std::sync::Mutex<Option<Option<String>>>>>(wp_slot_id, || {
+            std::sync::Arc::new(std::sync::Mutex::new(None))
+        })
+        .clone()
+    });
+    if let Ok(mut guard) = wp_slot.try_lock()
+        && let Some(picked) = guard.take()
+        && let Some(path) = picked
+    {
+        app.theme_custom.custom_wallpaper = Some(path);
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        if pill(ui, "Import Wallpaper…", Some(icon::UPLOAD), app.theme_custom.custom_wallpaper.is_some()).clicked() {
+            let slot = wp_slot.clone();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let picked = super::picking(|| {
+                    rfd::FileDialog::new()
+                        .set_title("Choose custom UI wallpaper")
+                        .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                        .pick_file()
+                })
+                .map(|p| p.to_string_lossy().into_owned());
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(picked);
+                }
+                ctx.request_repaint();
+            });
+        }
+        if app.theme_custom.custom_wallpaper.is_some()
+            && pill(ui, "Clear Wallpaper", Some(icon::X), false).clicked()
+        {
+            app.theme_custom.custom_wallpaper = None;
+        }
+    });
+    if skin == ActiveSkin::Persona4 || app.theme_custom.custom_wallpaper.is_some() {
+        ui.add_space(4.0);
+        ui.add(egui::Slider::new(&mut app.theme_custom.wallpaper_dim, 0.0..=0.85).text("Wallpaper dim"));
+        ui.add(egui::Slider::new(&mut app.theme_custom.panel_alpha, 0.45..=0.98).text("Panel opacity"));
+    }
+
+    ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
         for a in theme::Appearance::ALL {
@@ -7791,6 +7866,15 @@ pub(super) fn theme_customizer_body(app: &mut App, ui: &mut Ui) {
         }
     });
     ui.add_space(6.0);
+    let mut plaques = app.theme_custom.plaques_on(&app.theme_id);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Highlight Shelf Plaques").font(theme::regular(12.5)).color(theme::text_dim()));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if toggle(ui, &mut plaques, "Highlight Shelf Plaques").changed() {
+                app.theme_custom.shelf_plaques = Some(plaques);
+            }
+        });
+    });
     ui.horizontal(|ui| {
         ui.label(RichText::new("CRT Scanlines").font(theme::regular(12.5)).color(theme::text_dim()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -7822,12 +7906,13 @@ pub(super) fn theme_customizer_body(app: &mut App, ui: &mut Ui) {
             });
             ui.add_space(6.0);
             for (label, flag) in [
-                ("CRT TV Bezel & ON AIR", &mut app.theme_custom.p4_tv_frame),
-                ("CRT Scanlines", &mut app.theme_custom.p4_scanlines),
+                ("CRT TV Cabinet & SMPTE Bars", &mut app.theme_custom.p4_tv_frame),
+                ("TV Chin < > Home Buttons", &mut app.theme_custom.p4_tv_nav),
+                ("TV Glass Scanlines", &mut app.theme_custom.p4_scanlines),
                 ("P4 Top-Bar Calendar", &mut app.theme_custom.p4_calendar),
                 ("Song Transition Banner", &mut app.theme_custom.p4_day_banner),
-                ("Dialog Box Nameplate", &mut app.theme_custom.p4_dialog_bar),
-                ("Arcana Cover Frame", &mut app.theme_custom.p4_arcana_frame),
+                ("Dialogue Box & Arcana Card", &mut app.theme_custom.p4_dialog_bar),
+                ("Now Playing Arcana Frame", &mut app.theme_custom.p4_arcana_frame),
                 ("Use Album Colors", &mut app.theme_custom.p4_album_colors),
             ] {
                 ui.horizontal(|ui| {
@@ -7863,7 +7948,7 @@ pub(super) fn theme_customizer_body(app: &mut App, ui: &mut Ui) {
                 }
             });
             ui.add_space(6.0);
-            ui.label(RichText::new("OEL Matrix Mode").font(theme::regular(12.0)).color(theme::text_faint()));
+            ui.label(RichText::new("OEL Firmware Display").font(theme::regular(12.0)).color(theme::text_faint()));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for m in VfdOelMode::ALL {
@@ -7873,7 +7958,7 @@ pub(super) fn theme_customizer_body(app: &mut App, ui: &mut Ui) {
                 }
             });
             ui.add_space(6.0);
-            ui.label(RichText::new("LED Glow").font(theme::regular(12.0)).color(theme::text_faint()));
+            ui.label(RichText::new("LED Backlight Glow").font(theme::regular(12.0)).color(theme::text_faint()));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for g in VfdGlow::ALL {
@@ -7884,6 +7969,12 @@ pub(super) fn theme_customizer_body(app: &mut App, ui: &mut Ui) {
             });
             ui.add_space(6.0);
             ui.add(egui::Slider::new(&mut app.theme_custom.vfd_dim, 0.35..=1.0).text("VFD Dimmer"));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Classic Serif Pioneer Logo (Musieer)").font(theme::regular(12.5)).color(theme::text_dim()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    toggle(ui, &mut app.theme_custom.vfd_classic_logo, "Classic Logo");
+                });
+            });
             ui.horizontal(|ui| {
                 ui.label(RichText::new("LCD Phosphor Grid").font(theme::regular(12.5)).color(theme::text_dim()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

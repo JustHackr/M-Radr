@@ -122,7 +122,7 @@
   "chrome": {
     "radius": 4.0,
     "player_bar": "docked",
-    "bar_height": 88.0,
+    "bar_height": 170.0,
     "bar_color": "#0a1420",
     "bar_tint": [
       "#06121e",
@@ -175,6 +175,7 @@
     "font": "Instrument Sans",
     "page_bg": "solid",
     "sidebar": "solid",
+    "sidebar_alpha": 0.88,
     "sidebar_border": 0.25,
     "bar_alpha": 0.98,
     "bar_border": true,

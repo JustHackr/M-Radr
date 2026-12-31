@@ -137,7 +137,7 @@
   "chrome": {
     "radius": 12.0,
     "player_bar": "floating",
-    "bar_height": 84.0,
+    "bar_height": 96.0,
     "bar_radius": 18.0,
     "bar_color": "#0e0c07",
     "bar_margin": [
@@ -176,6 +176,7 @@
     "font": "Figtree",
     "page_bg": "solid",
     "sidebar": "solid",
+    "sidebar_alpha": 0.78,
     "sidebar_border": 0.22,
     "bar_alpha": 0.95,
     "bar_border": true,

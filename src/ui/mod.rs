@@ -2750,9 +2750,9 @@ impl App {
         if self.accent_source == AccentSource::File { theme::file_theme(&self.theme_file()) } else { theme::FileTheme::default() }
     }
 
-    /// Active dedicated skin for the current preset (e.g. Persona 4 Golden or PioneerVFD).
+    /// Active dedicated skin for the current preset (or user UI mod override).
     pub(super) fn active_skin(&self) -> skin::ActiveSkin {
-        skin::ActiveSkin::from_theme_id(&self.theme_id)
+        self.theme_custom.effective_skin(&self.theme_id)
     }
 
     /// The accent before `accent_color` deepens it for light pages.
@@ -2862,8 +2862,17 @@ impl App {
     }
 
     fn bar_height(&self) -> f32 {
-        let c = &self.look().chrome;
-        if c.player_bar == crate::preset::PlayerBar::Floating { c.bar_height + c.bar_margin[1] } else { c.bar_height }
+        match self.active_skin() {
+            skin::ActiveSkin::PioneerVfd => 170.0,
+            skin::ActiveSkin::Persona4 if self.theme_custom.p4_dialog_bar => {
+                let c = &self.look().chrome;
+                (c.bar_height + c.bar_margin[1]).max(108.0)
+            }
+            _ => {
+                let c = &self.look().chrome;
+                if c.player_bar == crate::preset::PlayerBar::Floating { c.bar_height + c.bar_margin[1] } else { c.bar_height }
+            }
+        }
     }
 
     /// How far the player bar has left the window, 0 to 1: faded out with Now playing's controls,
@@ -3448,10 +3457,15 @@ impl eframe::App for App {
         if self.chrome_applied.is_some() && theme::fonts_became_ready() {
             self.chrome_applied = Some(String::new());
         }
+        let mod_font = self.theme_custom.ui_font.font_name();
+        if !mod_font.is_empty() && !theme::font_choice_is(mod_font) {
+            theme::set_font_choice(mod_font);
+            self.chrome_applied = Some(String::new());
+        }
         // With the lyrics look picked from another theme, whose font may be another too. By
         // where each is kept, not by id: an installed theme replaced by a newer version of
         // itself keeps its id, and is another theme to apply.
-        let chrome = format!("{:p}|{:p}", look, self.lyric_prefs.style(look));
+        let chrome = format!("{:p}|{:p}|{:?}", look, self.lyric_prefs.style(look), self.theme_custom.ui_font);
         if self.chrome_applied.as_deref() != Some(chrome.as_str()) {
             if self.chrome_applied.is_none() {
                 ctx.add_texture_loader(Arc::new(crate::images::Textures::default()));
@@ -3460,6 +3474,8 @@ impl eframe::App for App {
             self.chrome_applied = Some(chrome);
         }
         let accent = self.accent_color();
+        let plaque = self.theme_custom.plaques_on(&self.theme_id).then_some(accent);
+        widgets::set_plaque_accent(&ctx, plaque);
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("accent"), accent));
         // The file can change with nothing else going on here.
         if self.accent_source == AccentSource::File {
@@ -3627,6 +3643,10 @@ impl eframe::App for App {
         if self.fullscreen || covered {
             shell::sidebar_resize_settle(self, &ctx);
         }
+        let mut p4_tv_boxes: Option<(egui::Rect, egui::Rect)> = None;
+        let skin_now = self.active_skin();
+        let has_wp = skin_now == skin::ActiveSkin::Persona4 || self.theme_custom.custom_wallpaper.is_some();
+        let tv_on = skin_now == skin::ActiveSkin::Persona4 && self.theme_custom.p4_tv_frame && !self.fullscreen && np < 0.05;
         if !self.fullscreen && !covered {
             use crate::preset::SidebarStyle;
             let side_alpha = app_style.sidebar_alpha.clamp(0.0, 1.0);
@@ -3637,10 +3657,11 @@ impl eframe::App for App {
             let below = if cfg!(target_os = "macos") { titlebar::HEIGHT as i8 } else { 0 };
             let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0) + below, bottom: 16 };
             let border = egui::Stroke::new(if app_style.sidebar_border > 0.0 { 1.0 } else { 0.0 }, theme::glass(app_style.sidebar_border));
+            let wp_side_fill = theme::with_alpha(look.solid(), self.theme_custom.panel_alpha.clamp(0.45, 0.96));
             let side_frame = match app_style.sidebar {
                 SidebarStyle::Glass => egui::Frame::new().fill(theme::panel(side_alpha)).inner_margin(side_margin),
                 SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
-                SidebarStyle::Solid => egui::Frame::new().fill(look.solid()).stroke(border).inner_margin(side_margin),
+                SidebarStyle::Solid => egui::Frame::new().fill(if has_wp { wp_side_fill } else { look.solid() }).stroke(border).inner_margin(side_margin),
                 SidebarStyle::Floating => egui::Frame::new()
                     .fill(theme::panel(side_alpha.max(0.3)))
                     .stroke(egui::Stroke::new(1.0, theme::glass_panel(0.08)))
@@ -3729,9 +3750,18 @@ impl eframe::App for App {
                 floating_slot = Some(shell::floating_rect_beside(look, slot, r.left()).lerp_towards(&shell::floating_rect(look, slot), np));
                 side_foot = Some(side.response.rect.with_min_y(screen.bottom() - self.bar_height()));
             }
-            let sheet = app_style.sheet.map_or((Color32::TRANSPARENT, 0), |[a, r]| (theme::glass(a), r as u8));
+            let sheet = if tv_on {
+                (theme::with_alpha(look.solid(), self.theme_custom.panel_alpha.clamp(0.55, 0.96)), 20)
+            } else {
+                app_style.sheet.map_or((Color32::TRANSPARENT, 0), |[a, r]| (theme::glass(a), r as u8))
+            };
+            let central_margin = if tv_on {
+                egui::Margin { left: 26, right: 20, top: titlebar::top_margin(30, 42.0), bottom: 48 }
+            } else {
+                egui::Margin { left: 28, right: 0, top: titlebar::top_margin(14, 42.0), bottom: 0 }
+            };
             let _content = egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(sheet.0).corner_radius(egui::CornerRadius { nw: sheet.1, ne: 0, sw: 0, se: 0 }).inner_margin(egui::Margin { left: 28, right: 0, top: titlebar::top_margin(14, 42.0), bottom: 0 }))
+                .frame(egui::Frame::new().fill(sheet.0).corner_radius(egui::CornerRadius { nw: sheet.1, ne: 0, sw: 0, se: 0 }).inner_margin(central_margin))
                 .show(ui, |ui| {
                     let glass = crate::shader::glass_ready() && !light;
                     let under_top = glass && app_style.glass.top_bar.is_some();
@@ -3771,6 +3801,15 @@ impl eframe::App for App {
                 let open_right = side.response.rect.left() + full_side - f32::from(side_frame.outer_margin.right);
                 let r = titlebar::sidebar_button_rect(&ctx, open_right, _content.inner, collapse);
                 shell::macos_sidebar_button(self, ui, r);
+            }
+            if tv_on {
+                let outer = _content.response.rect;
+                let top_inset = titlebar::top_margin(24, 42.0) as f32;
+                let screen_r = egui::Rect::from_min_max(
+                    egui::pos2(outer.left() + 18.0, outer.top() + top_inset),
+                    egui::pos2(outer.right() - 14.0, outer.bottom() - 40.0),
+                );
+                p4_tv_boxes = Some((outer, screen_r));
             }
         }
         if let Some(r) = floating_slot.map(|r| r.translate(tucked)) {
@@ -3829,27 +3868,49 @@ impl eframe::App for App {
         theme::set_mode(&ctx, bar_light);
         {
             let skin = self.active_skin();
+            if let Some((tv_outer, tv_screen)) = p4_tv_boxes {
+                let ch = match &self.page {
+                    Page::Home => "CH 01 · HOME".to_owned(),
+                    Page::Explore | Page::NewReleases | Page::Mood(_) => "CH 02 · EXPLORE".to_owned(),
+                    Page::Library(_) => "CH 03 · LIBRARY".to_owned(),
+                    Page::Playlist(_) | Page::Album(_) => "CH 04 · ALBUM".to_owned(),
+                    Page::Artist(_) => "CH 05 · ARTIST".to_owned(),
+                    Page::Search(_) => "CH 06 · SEARCH".to_owned(),
+                    Page::Settings => "CH 07 · CONFIG".to_owned(),
+                    Page::Transfer => "CH 08 · SYNC".to_owned(),
+                    _ => "CH 09 · TV WORLD".to_owned(),
+                };
+                let tv_action = egui::Area::new(egui::Id::unique("p4-tv-bezel"))
+                    .order(egui::Order::Middle)
+                    .fixed_pos(tv_outer.min)
+                    .constrain(false)
+                    .show(&ctx, |ui| {
+                        skin::paint_p4_tv_cabinet(
+                            ui,
+                            skin::P4TvCabinet {
+                                outer: tv_outer,
+                                screen: tv_screen,
+                                channel: &ch,
+                                playing: self.playing(),
+                                can_back: !self.back.is_empty(),
+                                can_fwd: !self.forward.is_empty(),
+                                now,
+                                accent: self.accent_color(),
+                            },
+                            &self.theme_custom,
+                        )
+                    })
+                    .inner;
+                match tv_action {
+                    Some(skin::P4NavAction::Back) => self.nav_back(&ctx),
+                    Some(skin::P4NavAction::Forward) => self.nav_forward(),
+                    Some(skin::P4NavAction::Home) => self.actions.push(Action::Go(Page::Home)),
+                    None => {}
+                }
+            }
             let over = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("skin-overlay")));
             skin::paint_crt_overlay(&over, screen, skin, &self.theme_custom);
             if skin == skin::ActiveSkin::Persona4 {
-                if self.theme_custom.p4_tv_frame && !self.fullscreen {
-                    let ch = if np > 0.5 {
-                        "CH 00 · NOW PLAYING".to_owned()
-                    } else {
-                        match &self.page {
-                            Page::Home => "CH 01 · HOME".to_owned(),
-                            Page::Explore | Page::NewReleases | Page::Mood(_) => "CH 02 · EXPLORE".to_owned(),
-                            Page::Library(_) => "CH 03 · LIBRARY".to_owned(),
-                            Page::Playlist(_) | Page::Album(_) => "CH 04 · LIST".to_owned(),
-                            Page::Artist(_) => "CH 05 · ARTIST".to_owned(),
-                            Page::Search(_) => "CH 06 · SEARCH".to_owned(),
-                            Page::Settings => "CH 07 · CONFIG".to_owned(),
-                            Page::Transfer => "CH 08 · SYNC".to_owned(),
-                            _ => "CH 09 · TV WORLD".to_owned(),
-                        }
-                    };
-                    skin::paint_p4_tv_frame(&over, screen, &ch, self.playing(), now, self.accent_color());
-                }
                 skin::paint_p4_day_banner(&over, screen, &self.theme_custom, self.accent_color(), now);
             }
         }
