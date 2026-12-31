@@ -1,9 +1,9 @@
 {
   "id": "aeri",
-  "name": "Aeri",
-  "creators": ["Aeri"],
-  "blurb": "The app's own look: animated album-art background, left-aligned karaoke lyrics.",
-  "source": "Aeri",
+  "name": "M-Radr",
+  "creators": ["M-Radr", "Aeri"],
+  "blurb": "M-Radr's signature look: animated album-art background, left-aligned karaoke lyrics.",
+  "source": "M-Radr",
   "accent": "cover",
   "background": { "mode": "kawarp", "solid": "#0c0a0e", "np_dim": 0.85, "scrim": 0.3 },
   "lyrics": {

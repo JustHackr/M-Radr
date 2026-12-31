@@ -225,10 +225,10 @@ settings-0-db = 0 dB
 ## Speed and effects
 
 settings-playback-speed = Kecepatan dan efek
-settings-playback-speed-desc = Putar lagu lebih cepat atau lebih lambat, dalam kunci nada lain, dengan reverb atau bass lebih kuat, juga dari tombol di bilah pemutar. Lirik tetap sinkron. Kembali normal setiap kali Aeri dimulai, kecuali untuk lagu yang Anda minta diingat.
+settings-playback-speed-desc = Putar lagu lebih cepat atau lebih lambat, dalam kunci nada lain, dengan reverb atau bass lebih kuat, juga dari tombol di bilah pemutar. Lirik tetap sinkron. Kembali normal setiap kali M-Radr dimulai, kecuali untuk lagu yang Anda minta diingat.
 settings-speed = Kecepatan
 settings-podcast-speed = Kecepatan podcast
-settings-podcast-speed-desc = Episode podcast diputar dengan kecepatan ini dan tetap tersimpan saat Aeri dibuka lagi. Kecepatan di bilah pemutar mengubahnya saat episode diputar.
+settings-podcast-speed-desc = Episode podcast diputar dengan kecepatan ini dan tetap tersimpan saat M-Radr dibuka lagi. Kecepatan di bilah pemutar mengubahnya saat episode diputar.
 settings-keep-pitch = Jaga nada
 settings-keep-pitch-desc = Lebih cepat atau lebih lambat tanpa bunyinya jadi lebih tinggi atau lebih rendah. Jika dimatikan, nadanya ikut berubah mengikuti kecepatan, seperti piringan hitam.
 settings-transpose = Transposisi
@@ -251,7 +251,7 @@ settings-remembered-count =
        *[other] { $count } lagu
     }
 settings-sources = Sumber
-settings-sources-empty = Tambahkan sumber audio Anda sendiri, dan lagu diputar darinya jika sumber itu memilikinya. Aeri tidak menyediakan sumber apa pun.
+settings-sources-empty = Tambahkan sumber audio Anda sendiri, dan lagu diputar darinya jika sumber itu memilikinya. M-Radr tidak menyediakan sumber apa pun.
 settings-sources-note = Ditanyakan dalam urutan ini, sebelum YouTube Music. Perubahan berlaku mulai lagu berikutnya.
 settings-sources-downloads = Unduh dari sumber
 settings-sources-downloads-desc = Lagu yang Anda unduh berasal dari sumber Anda jika sumber itu memilikinya. File asli disimpan kecuali unduhan diatur ke MP3. File lossless dapat sepuluh kali lebih besar atau lebih, termasuk lagu yang diunduh secara otomatis.
@@ -267,7 +267,7 @@ settings-source-insecure = Gunakan alamat https://. http:// biasa hanya berfungs
 settings-source-unreachable = Tidak dapat terhubung ke alamat itu. Mungkin sedang tidak aktif, atau diblokir oleh jaringan atau penyedia internet Anda.
 settings-source-not-a-source = Alamat itu tidak menjawab seperti sumber.
 settings-source-no-search = Sumber itu tidak dapat mencari lagu, jadi tidak dapat digunakan.
-settings-source-declined = Sumber ini tidak menerima permintaan dari Aeri.
+settings-source-declined = Sumber ini tidak menerima permintaan dari M-Radr.
 settings-source-already-added = Sumber itu sudah ada di daftar Anda.
 settings-source-save-failed = Tidak dapat menyimpan sumber Anda: { $error }
 settings-source-answered = Sumber ini merespons.
@@ -428,7 +428,7 @@ settings-dim-bright-covers-desc = Gelapkan latar belakang jika sampul album tera
 settings-font = Font
 settings-font-desc = Untuk seluruh aplikasi dan lirik. Font apa pun yang terpasang di PC ini bisa dipakai, misalnya yang dibuat khusus untuk bahasa Anda.
 settings-themes = Tema
-settings-themes-included-note = Setiap tema menata ulang latar belakang, lirik, sampul, bilah pemutar, dan bagian lain aplikasi, dan semua pengaturan di atas berfungsi di semuanya. Aeri menyertakan kedua tema ini, dan Anda dapat memasang lainnya di bawah.
+settings-themes-included-note = Setiap tema menata ulang latar belakang, lirik, sampul, bilah pemutar, dan bagian lain aplikasi, dan semua pengaturan di atas berfungsi di semuanya. M-Radr menyertakan kedua tema ini, dan Anda dapat memasang lainnya di bawah.
 settings-zoom = Zoom
 settings-zoom-desc = Mengatur ukuran tampilan antarmuka menjadi lebih besar atau lebih kecil. Pintasan Ctrl + plus dan Ctrl + minus memiliki fungsi serupa, dan Ctrl + 0 untuk mengembalikan ke 100%.
 settings-window-material-desc = Material Windows 11 di belakang halaman, menggantikan latar belakang tema.
@@ -445,7 +445,7 @@ settings-pill-mini-player-desc = Eksperimental. Tampilan pil ringkas yang menamp
 settings-pill-mini-player-desc-needs-opengl = Eksperimental. Tampilan pil ringkas yang menampilkan kontrol saat kursor diarahkan. Memerlukan OpenGL, bukan Vulkan.
 settings-mini-player = Mini player
 settings-auto-mini-player = Beralih ke mini player saat tidak fokus
-settings-auto-mini-player-desc = Saat Anda beralih ke aplikasi lain, jendela menjadi mini player. Kembali ke Aeri mengembalikan jendela penuh; mengklik mini player mempertahankannya.
+settings-auto-mini-player-desc = Saat Anda beralih ke aplikasi lain, jendela menjadi mini player. Kembali ke M-Radr mengembalikan jendela penuh; mengklik mini player mempertahankannya.
 settings-pill-mini-player = Mini player model pil
 settings-mini-autohide = Sembunyikan kontrol otomatis
 settings-mini-scroll-action = Aksi gulir
@@ -502,10 +502,10 @@ settings-stream-deck = Stream Deck
 settings-stream-deck-desc = Izinkan plugin Stream Deck di komputer ini untuk mengontrol pemutaran.
 settings-stream-deck-playlists = Kelola playlist
 settings-stream-deck-playlists-desc = Izinkan plugin Stream Deck atau pengontrol lain melihat daftar playlist Anda dan menambahkan lagu ke dalamnya.
-# The heading above Aeri Link, the direct connection with Aeri on a phone. The phone's own help calls it by this name.
-settings-link-phone = Aeri di ponsel Anda
+# The heading above M-Radr Link, the direct connection with M-Radr on a phone. The phone's own help calls it by this name.
+settings-link-phone = M-Radr di ponsel Anda
 # A name, like the app's own.
-settings-link = Aeri Link
+settings-link = M-Radr Link
 settings-link-desc = Putar di komputer ini atau ponsel yang dipasangkan, kendalikan keduanya dari satu sama lain dan jaga sinkron, di jaringan rumah Anda.
 settings-link-pair = Pasangkan ponsel
 settings-link-pair-desc = Dapatkan kode untuk diketik di ponsel. Keduanya harus di jaringan yang sama.
@@ -530,11 +530,11 @@ settings-link-here-days =
 # The button beside a paired phone's name: it has to be paired again to connect after this.
 settings-link-forget = Lupakan
 # A notice after that, when it couldn't be saved. { $name } is the phone's name.
-settings-link-not-forgotten = Tidak dapat melupakan { $name } selamanya, jadi akan kembali saat Aeri dimulai berikutnya.
+settings-link-not-forgotten = Tidak dapat melupakan { $name } selamanya, jadi akan kembali saat M-Radr dimulai berikutnya.
 # The heading above the paired phones in the "Play on" menu, where a click moves the music to one.
 settings-link-your-phone = Ponsel Anda
 # There, under the name of a phone that isn't connected. "It" is the phone.
-settings-link-open-there = Buka Aeri di sana untuk terhubung
+settings-link-open-there = Buka M-Radr di sana untuk terhubung
 # There, under the name of the phone that plays, while the connection to it is lost.
 settings-link-reconnecting = Menyambung ulang…
 # The player bar's "Play on" button then. { $name } is the phone's name.
@@ -566,12 +566,12 @@ settings-link-sync = Sinkronkan sekarang
 settings-link-sync-desc = Kirim perubahan di sini ke ponsel dan minta perubahan di sana sekarang juga, tanpa menunggu otomatis.
 settings-link-sync-done = Semua yang disinkronkan sudah diperiksa dan diberitahukan ke ponsel.
 settings-lastfm-connected = Lagu yang Anda putar di-scrobble ke profil { $name }.
-settings-lastfm-allow = Izinkan Aeri di halaman Last.fm yang terbuka di browser Anda.
+settings-lastfm-allow = Izinkan M-Radr di halaman Last.fm yang terbuka di browser Anda.
 # After "Last.fm: ", when signing in wasn't allowed on that page in time.
 settings-lastfm-not-allowed = izin Last.fm melewati batas waktu
 settings-lastfm-desc = Scrobble lagu yang Anda putar ke profil Last.fm Anda.
-# When this copy of Aeri was built without a Last.fm API key, as builds from source are.
-settings-lastfm-unavailable = Last.fm tidak tersedia di build Aeri ini.
+# When this copy of M-Radr was built without a Last.fm API key, as builds from source are.
+settings-lastfm-unavailable = Last.fm tidak tersedia di build M-Radr ini.
 # A notice when Last.fm no longer accepts the saved sign-in, for example after an update.
 settings-lastfm-signed-out = Last.fm mengeluarkan Anda. Hubungkan lagi di Pengaturan agar scrobbling tetap berjalan.
 settings-disconnect = Putuskan
@@ -644,7 +644,7 @@ settings-media-controls = Kontrol media
 settings-media-controls-desc = Menampilkan lagu di kontrol media sistem, seperti overlay yang ditampilkan Windows untuk tombol media dan volume. Jika mati, tombol media keyboard tidak lagi sampai ke aplikasi.
 settings-close-to-tray-restart-desc = Di Wayland, jendela hanya dapat disembunyikan di tray dan ditampilkan kembali setelah aplikasi dimulai ulang. Hingga saat itu, tombol × hanya akan meminimalkannya.
 settings-title-bar = Bilah judul
-settings-title-bar-desc = Menentukan dekorasi bilah judul dan tombol jendela. Opsi Otomatis akan menggunakan dekorasi bawaan Aeri jika lingkungan desktop tidak menyediakannya (misalnya GNOME di Wayland).
+settings-title-bar-desc = Menentukan dekorasi bilah judul dan tombol jendela. Opsi Otomatis akan menggunakan dekorasi bawaan M-Radr jika lingkungan desktop tidak menyediakannya (misalnya GNOME di Wayland).
 settings-title-bar-restart-desc = Bilah judul berubah mulai dari peluncuran berikutnya.
 settings-collapse-sidebar = Ciutkan bilah samping
 settings-collapse-sidebar-desc = Hanya menampilkan ikon pada bilah samping, cocok untuk layar sempit. Tombol menu di bagian atas juga dapat digunakan.
@@ -719,11 +719,11 @@ settings-proxy = Proxy
 settings-proxy-use-system = Pakai pengaturan Windows
 settings-proxy-use-system-system = Pakai pengaturan sistem
 settings-proxy-off = Tanpa proxy
-settings-proxy-desc = Kirim semua yang diambil Aeri lewat proxy: lagu, lirik, proses masuk, dan Mendengarkan bersama.
+settings-proxy-desc = Kirim semua yang diambil M-Radr lewat proxy: lagu, lirik, proses masuk, dan Mendengarkan bersama.
 settings-proxy-windows-uses = Windows dikonfigurasi untuk menggunakan { $proxy }.
-settings-proxy-windows-none = Windows tidak dikonfigurasi menggunakan proxy, sehingga Aeri terhubung langsung.
+settings-proxy-windows-none = Windows tidak dikonfigurasi menggunakan proxy, sehingga M-Radr terhubung langsung.
 settings-proxy-environment-sets = Environment mengatur { $proxy }.
-settings-proxy-environment-none = HTTPS_PROXY atau ALL_PROXY tidak disetel, sehingga Aeri terhubung langsung.
+settings-proxy-environment-none = HTTPS_PROXY atau ALL_PROXY tidak disetel, sehingga M-Radr terhubung langsung.
 settings-windows-proxy = Proxy Windows
 settings-system-proxy = Proxy sistem
 settings-proxy-address = Alamat proxy
@@ -781,7 +781,7 @@ settings-audio-cache-limit = Ruang untuk lagu yang diputar
 # How much the songs kept on disk take up, of the most they may. { $used } and { $limit } are sizes, such as 312 MB and 2 GB.
 settings-audio-cache-used = { $used } dari { $limit } terpakai
 settings-history = Simpan riwayat dengar
-settings-history-desc = Mencatat apa yang Anda putar dan seberapa lama Anda mendengarkannya untuk statistik Anda. Tetap di komputer ini kecuali Anda membagikannya ke ponsel lewat Aeri Link. Jika dimatikan, tidak ada yang baru dicatat.
+settings-history-desc = Mencatat apa yang Anda putar dan seberapa lama Anda mendengarkannya untuk statistik Anda. Tetap di komputer ini kecuali Anda membagikannya ke ponsel lewat M-Radr Link. Jika dimatikan, tidak ada yang baru dicatat.
 settings-history-data = Riwayat dengar
 settings-clear-history = Hapus riwayat
 settings-export-history = Ekspor riwayat
@@ -835,7 +835,7 @@ settings-updates-dev-build = Pembaruan hanya berfungsi pada aplikasi yang terpas
 settings-checking-for-updates = Lagi ngecek pembaruan…
 settings-up-to-date = Anda sudah menggunakan versi terbaru ({ $version }).
 settings-update-downloading = Mengunduh { $version }… { $percent }%
-settings-update-ready = Versi { $version } sudah siap. Akan dipasang saat Anda menutup Aeri.
+settings-update-ready = Versi { $version } sudah siap. Akan dipasang saat Anda menutup M-Radr.
 settings-update-available = Versi { $version } telah dirilis. { $step }
 settings-update-failed = Gagal memeriksa pembaruan: { $error }
 settings-update-rate-limited = GitHub sedang membatasi pemeriksaan pembaruan dari jaringan Anda. Coba lagi dalam { $minutes } menit.
@@ -851,7 +851,7 @@ settings-restart-to-update = Mulai ulang untuk memperbarui
 settings-download = Unduh
 settings-check-now = Periksa sekarang
 settings-another-copy = Salinan lain
-settings-another-copy-desc = Aeri juga terpasang melalui { $kind }. Untuk menghapus salinan tersebut, jalankan { $cmd }
+settings-another-copy-desc = M-Radr juga terpasang melalui { $kind }. Untuk menghapus salinan tersebut, jalankan { $cmd }
 # { $kind } above, for the copy from the .deb, the .rpm or the Arch package (install.sh stays as it is).
 settings-another-copy-deb = paket .deb
 settings-another-copy-arch = paket Arch

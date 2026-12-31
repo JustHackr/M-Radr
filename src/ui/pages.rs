@@ -124,6 +124,8 @@ pub(super) struct Rows {
     now: f64,
     hide_explicit: bool,
     hiding: std::sync::Arc<super::hidden::Hidden>,
+    archived: std::sync::Arc<super::archive::ArchivedSongs>,
+    show_archived: bool,
     replays: bool,
     /// A match for a transferred song is being chosen: a song row picks its song.
     pub(super) transfer_pick: bool,
@@ -141,6 +143,8 @@ impl Rows {
             now,
             hide_explicit: app.hide_explicit,
             hiding: app.hiding.clone(),
+            archived: app.archived.clone(),
+            show_archived: app.page == Page::Library(LibTab::Archives),
             replays: app.click_replays(),
             transfer_pick: app.xfer.picking.is_some(),
             artist_column: app.artist_column,
@@ -168,9 +172,10 @@ impl Rows {
         self
     }
 
-    /// `t` is listed: it isn't an explicit song while those are hidden, nor by a hidden artist.
+    /// `t` is listed: it isn't an explicit song while those are hidden, nor by a hidden artist,
+    /// nor archived outside Library › Archives.
     pub(super) fn shows(&self, t: &Track) -> bool {
-        !(self.hide_explicit && t.explicit) && !self.hiding.by_artist(t)
+        !(self.hide_explicit && t.explicit) && !self.hiding.by_artist(t) && (self.show_archived || !self.archived.contains(&t.id))
     }
 
     pub(super) fn opts(&self, liked: &HashSet<String>, t: &Track, number: Option<usize>, show_album: bool) -> RowOpts {
@@ -793,20 +798,32 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
 // ------------------------------------------------------------------ home
 
 fn home(app: &mut App, ui: &mut Ui, now: f64) {
-    if let Some(h) = &app.home
-        && !h.chips.is_empty()
-    {
-        ui.add_space(6.0);
-        let g = arrive::group(ui, "home-chips");
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-            for (i, c) in h.chips.iter().enumerate() {
-                if arrive::item(ui, g, i, 6.0, |ui| chip(ui, browse_label(&c.title), c.selected)).clicked() {
-                    let params = if c.selected { None } else { c.params.clone() };
-                    app.actions.push(Action::HomeChip(params));
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if let Some(h) = &app.home
+            && !h.chips.is_empty()
+        {
+            let g = arrive::group(ui, "home-chips");
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width((ui.available_width() - 140.0).max(120.0));
+                ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+                for (i, c) in h.chips.iter().enumerate() {
+                    if arrive::item(ui, g, i, 6.0, |ui| chip(ui, browse_label(&c.title), c.selected)).clicked() {
+                        let params = if c.selected { None } else { c.params.clone() };
+                        app.actions.push(Action::HomeChip(params));
+                    }
                 }
+            });
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if pill(ui, "Shelves", Some(icon::SLIDERS), app.shelves_editor_open).on_hover_text("Add, remove, or reorder Home shelves").clicked() {
+                app.shelves_editor_open = !app.shelves_editor_open;
             }
         });
+    });
+    if app.shelves_editor_open {
+        ui.add_space(10.0);
+        home_shelves_editor(app, ui);
     }
     // A refresh keeps showing the current feed; the skeleton is only for an empty one.
     if app.home.as_ref().is_none_or(|h| app.home_loading && h.shelves.is_empty()) {
@@ -816,7 +833,18 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
     let widescreen = app.home_videos && app.home_video_widescreen;
     let rows = Rows::new(app, now);
     let Some(h) = &app.home else { return };
-    if h.shelves.is_empty() {
+
+    // Pinned section above Listen again: shown strictly when user has pinned items (forever or Speed Dial).
+    let pinned_cards = app.pinned_forever.merged_cards(&h.shelves);
+    let pinned_filtered: Vec<&Card> = pinned_cards
+        .iter()
+        .filter(|c| !matches!(&c.target, Target::Song(t) if !rows.shows(t)))
+        .collect();
+    if !pinned_filtered.is_empty() {
+        cards_shelf(ui, &app.liked, &mut app.actions, "home-pinned-forever", "Pinned", None, None, &pinned_filtered, widescreen, None);
+    }
+
+    if h.shelves.is_empty() && pinned_filtered.is_empty() {
         ui.add_space(40.0);
         ui.label(RichText::new(crate::tr!("nav-empty")).color(theme::text_dim()));
     }
@@ -824,44 +852,85 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
     let picks = crate::model::quick_picks(&h.shelves, app.locale.hl);
     // Each chip's feed scrolls on its own.
     let chip = h.chips.iter().find(|c| c.selected).map(|c| c.title.as_str());
-    let mut hide_title = None;
-    for (i, s) in h.shelves.iter().enumerate() {
-        if app.hidden_home.iter().any(|t| same_home_section(t, &s.title)) {
-            continue;
-        }
+    let mut hide_key: Option<String> = None;
+    let mut drawn_live = vec![false; h.shelves.len()];
+    let mut drawn_keys: HashSet<String> = HashSet::new();
+    let liked = &app.liked;
+    let actions = &mut app.actions;
+    let picks_loading = h.picks_loading;
+    let picks_expanded = h.picks_expanded;
+
+    let draw_live_shelf = |ui: &mut Ui, idx: usize, s: &crate::model::Shelf, acts: &mut Vec<Action>, more_picks: &mut Option<String>, hide_key: &mut Option<String>| {
         let mut hide = false;
-        let id = format!("{:?}", ("home", i, &s.title, chip));
+        let id = format!("{:?}", ("home", idx, &s.title, chip));
         let title = home_label(&s.title);
-        // For the menus of this shelf's items: no other page offers it.
         ui.data_mut(|d| d.insert_temp(widgets::not_interested_id(), s.not_interested.clone()));
         match &s.kind {
             ShelfKind::Cards(cards) => {
                 let cards: Vec<&Card> = cards.iter().filter(|c| !matches!(&c.target, Target::Song(t) if !rows.shows(t))).collect();
-                if cards.is_empty() {
-                    continue;
-                }
-                let (strap, thumb) = if s.own { (None, None) } else { (s.strapline.as_deref(), s.strap_thumb.as_deref()) };
-                if s.speed_dial {
-                    let more = s.more.as_ref().filter(|m| m.id == crate::ytm::LISTEN_AGAIN).and_then(|m| m.params.as_deref());
-                    speed_dial_shelf(ui, &app.liked, &mut app.actions, &id, title, strap, thumb, &cards, more, widescreen, Some(&mut hide));
-                } else {
-                    cards_shelf(ui, &app.liked, &mut app.actions, &id, title, strap, thumb, &cards, widescreen, Some(&mut hide));
+                if !cards.is_empty() {
+                    let (strap, thumb) = if s.own { (None, None) } else { (s.strapline.as_deref(), s.strap_thumb.as_deref()) };
+                    if s.speed_dial {
+                        let more = s.more.as_ref().filter(|m| m.id == crate::ytm::LISTEN_AGAIN).and_then(|m| m.params.as_deref());
+                        speed_dial_shelf(ui, liked, acts, &id, title, strap, thumb, &cards, more, widescreen, Some(&mut hide));
+                    } else {
+                        cards_shelf(ui, liked, acts, &id, title, strap, thumb, &cards, widescreen, Some(&mut hide));
+                    }
                 }
             }
             ShelfKind::Songs { tracks, rows: n, episodes } => {
-                let more = picks == Some(i) && !h.picks_loading && !h.picks_expanded;
-                if song_grid(ui, &rows, &app.liked, &mut app.actions, &id, title, s.strapline.as_deref(), tracks, *n, !*episodes, more, Some(&mut hide)) && more {
-                    more_picks = tracks.last().map(|t| t.id.clone());
+                let more = picks == Some(idx) && !picks_loading && !picks_expanded;
+                if song_grid(ui, &rows, liked, acts, &id, title, s.strapline.as_deref(), tracks, *n, !*episodes, more, Some(&mut hide)) && more {
+                    *more_picks = tracks.last().map(|t| t.id.clone());
                 }
             }
         }
         if hide {
-            hide_title = Some(s.title.clone());
+            *hide_key = Some(s.title.clone());
+        }
+    };
+
+    for pref in &app.home_shelves.entries {
+        if !pref.visible {
+            continue;
+        }
+        if !drawn_keys.insert(pref.key.clone()) {
+            continue;
+        }
+        let mut matched_any = false;
+        for (i, s) in h.shelves.iter().enumerate() {
+            if !drawn_live[i] && super::shelves::canonical_key(&s.title) == pref.key {
+                drawn_live[i] = true;
+                matched_any = true;
+                draw_live_shelf(ui, i, s, actions, &mut more_picks, &mut hide_key);
+            }
+        }
+        if !matched_any && (app.home_shelves.customized || pref.key == "from_your_history") {
+            let synth = synthesize_home_shelf(app.library.as_ref(), app.history.as_ref(), app.explore.as_ref(), &pref.key, &rows);
+            if !synth.is_empty() {
+                let synth_refs: Vec<&Card> = synth.iter().collect();
+                let mut hide = false;
+                cards_shelf(ui, liked, actions, &format!("synth-{}", pref.key), &pref.label, None, None, &synth_refs, widescreen, Some(&mut hide));
+                if hide {
+                    hide_key = Some(pref.key.clone());
+                }
+            }
         }
     }
+
+    for (i, s) in h.shelves.iter().enumerate() {
+        if drawn_live[i] || !app.home_shelves.is_visible(&s.title) {
+            continue;
+        }
+        draw_live_shelf(ui, i, s, actions, &mut more_picks, &mut hide_key);
+    }
+
     ui.data_mut(|d| d.remove::<widgets::NotInterested>(widgets::not_interested_id()));
-    if let Some(t) = hide_title {
-        app.hidden_home.push(t);
+    if let Some(t) = hide_key {
+        app.home_shelves.hide(&t);
+        if !app.hidden_home.iter().any(|x| same_home_section(x, &t)) {
+            app.hidden_home.push(t);
+        }
     }
     let loading_more = h.loading_more.is_some();
     if let Some(seed) = more_picks
@@ -872,6 +941,138 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
     }
     if loading_more {
         widgets::skeleton(ui, now, 1, CARD);
+    }
+}
+
+fn home_shelves_editor(app: &mut App, ui: &mut Ui) {
+    settings_card(ui, |ui| {
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("CUSTOMIZE HOME SHELVES").font(theme::bold(11.5)).color(theme::text_faint()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if pill(ui, "Done", Some(icon::CHECK), true).clicked() {
+                    app.shelves_editor_open = false;
+                }
+                if pill(ui, "Reset", None, false).clicked() {
+                    app.home_shelves.reset();
+                    app.hidden_home.clear();
+                }
+            });
+        });
+        ui.add_space(8.0);
+        let mut move_act: Option<(usize, isize)> = None;
+        let mut remove_key: Option<String> = None;
+        let len = app.home_shelves.entries.len();
+        for (idx, entry) in app.home_shelves.entries.iter().enumerate().filter(|(_, e)| e.visible) {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&entry.label).font(theme::semibold(13.5)).color(theme::text()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if widgets::icon_button(ui, icon::X, 14.0, "Remove shelf", false).clicked() {
+                        remove_key = Some(entry.key.clone());
+                    }
+                    if idx + 1 < len && widgets::icon_button(ui, icon::CHEVRON_DOWN, 14.0, "Move shelf down", false).clicked() {
+                        move_act = Some((idx, 1));
+                    }
+                    if idx > 0 && widgets::icon_button(ui, icon::CHEVRON_UP, 14.0, "Move shelf up", false).clicked() {
+                        move_act = Some((idx, -1));
+                    }
+                });
+            });
+        }
+        if let Some((idx, delta)) = move_act {
+            app.home_shelves.move_entry(idx, delta);
+        }
+        if let Some(k) = remove_key {
+            app.home_shelves.hide(&k);
+        }
+        ui.add_space(8.0);
+        ui.label(RichText::new("ADD SHELVES").font(theme::bold(11.0)).color(theme::text_faint()));
+        ui.add_space(6.0);
+        let mut add_pick: Option<(String, String)> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for &(k, label) in super::shelves::CATALOG {
+                let active = app.home_shelves.entries.iter().any(|e| e.key == k && e.visible);
+                if !active && pill(ui, &format!("+ {label}"), None, false).clicked() {
+                    add_pick = Some((k.to_owned(), label.to_owned()));
+                }
+            }
+            for e in &app.home_shelves.entries {
+                if !e.visible && super::shelves::catalog_label(&e.key).is_none() && pill(ui, &format!("+ {}", e.label), None, false).clicked() {
+                    add_pick = Some((e.key.clone(), e.label.clone()));
+                }
+            }
+        });
+        if let Some((k, label)) = add_pick {
+            app.home_shelves.add_or_show(&k, &label);
+        }
+        ui.add_space(10.0);
+    });
+    ui.add_space(14.0);
+}
+
+fn synthesize_home_shelf(
+    library: Option<&crate::backend::Library>,
+    history: Option<&super::HistoryState>,
+    explore: Option<&crate::backend::Explore>,
+    key: &str,
+    rows: &Rows,
+) -> Vec<Card> {
+    let song_card = |t: &Track| Card {
+        title: t.title.clone(),
+        subtitle: t.artist_line(),
+        thumbs: t.thumbs.clone(),
+        round: false,
+        links: Vec::new(),
+        album: t.album.as_ref().map(|a| a.name.clone()),
+        target: Target::Song(t.clone()),
+    };
+    match key {
+        "from_your_library" => {
+            let mut out = Vec::new();
+            if let Some(lib) = library {
+                out.extend(lib.playlists.iter().take(8).cloned());
+                out.extend(lib.albums.iter().take(6).cloned());
+            }
+            out.truncate(14);
+            out
+        }
+        "albums_for_you" => library.map(|l| l.albums.iter().take(12).cloned().collect()).unwrap_or_default(),
+        "from_your_history" => {
+            let mut out = Vec::new();
+            let mut seen = HashSet::new();
+            if let Some(h) = history {
+                for t in &h.tracks {
+                    if rows.shows(t) && seen.insert(t.id.clone()) {
+                        out.push(song_card(t));
+                        if out.len() >= 14 {
+                            break;
+                        }
+                    }
+                }
+            }
+            out
+        }
+        "forgotten_favorites" => {
+            let mut out = Vec::new();
+            let mut seen = HashSet::new();
+            if let Some(h) = history {
+                for t in h.tracks.iter().skip(12) {
+                    if rows.shows(t) && seen.insert(t.id.clone()) {
+                        out.push(song_card(t));
+                        if out.len() >= 14 {
+                            break;
+                        }
+                    }
+                }
+            }
+            out
+        }
+        "new_releases" => explore.map(|e| e.new_albums.iter().take(14).cloned().collect()).unwrap_or_default(),
+        "song_mixes" => library
+            .map(|l| l.playlists.iter().filter(|c| c.title.to_ascii_lowercase().contains("mix")).take(12).cloned().collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
     }
 }
 
@@ -2142,6 +2343,21 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         if super::actions::shareable(&target) && widgets::menu_action(ui, Some(icon::LINK), crate::tr!("ui-share")) {
                             acts.push(Action::Share(target.clone()));
                         }
+                        let pinned_home = widgets::is_pinned_forever(ui.ctx(), &target);
+                        if widgets::menu_action(
+                            ui,
+                            Some(if pinned_home { icon::PIN_OFF } else { icon::PIN }),
+                            if pinned_home { "Unpin from Home" } else { "Pin forever to Home" },
+                        ) {
+                            let entry = super::pinned::PinnedEntry {
+                                target: target.clone(),
+                                title: c.title.clone(),
+                                subtitle: c.byline(),
+                                thumbs: c.thumbs.clone(),
+                                round: false,
+                            };
+                            acts.push(Action::PinForever(entry, !pinned_home));
+                        }
                         if (crate::downloads::has_list_folder(id) || crate::downloads::any_listed(tracks))
                             && widgets::menu_action(ui, Some(icon::FOLDER_OPEN), tr!("widget-show-in-folder"))
                         {
@@ -2366,6 +2582,25 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
         }
         if pill(ui, if hidden { crate::tr!("ui-unhide-artist") } else { crate::tr!("ui-hide-artist") }, None, false).clicked() {
             acts.push(Action::HideArtist { ids, name: a.name.clone(), hide: !hidden });
+        }
+        let artist_target = Target::Artist(id.to_owned());
+        let artist_pinned = widgets::is_pinned_forever(ui.ctx(), &artist_target);
+        if pill(
+            ui,
+            if artist_pinned { "Pinned" } else { "Pin forever" },
+            Some(if artist_pinned { icon::PIN_OFF } else { icon::PIN }),
+            artist_pinned,
+        )
+        .clicked()
+        {
+            let entry = super::pinned::PinnedEntry {
+                target: artist_target,
+                title: a.name.clone(),
+                subtitle: "Artist".to_owned(),
+                thumbs: a.banner.clone(),
+                round: true,
+            };
+            acts.push(Action::PinForever(entry, !artist_pinned));
         }
     });
     if !top.is_empty() {
@@ -2723,6 +2958,28 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
             ui.add_space(10.0);
             list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false, mix: None }, &mut app.actions);
         }
+        LibTab::Archives => {
+            let songs = app.archived.tracks.clone();
+            if songs.is_empty() {
+                ui.add_space(20.0);
+                ui.label(RichText::new("No archived songs yet. Right-click any song and choose Archive song to hide it from your catalogue and keep it here.").color(theme::text_dim()));
+                return;
+            }
+            ui.horizontal(|ui| {
+                if pill(ui, crate::tr!("ui-play"), Some(icon::PLAY), true).clicked() {
+                    app.actions.push(play_all(&app.find, &app.page, &songs));
+                }
+                if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() {
+                    app.actions.push(Action::Shuffle(songs.clone()));
+                }
+                select_pill(ui, &mut app.selection, &app.page);
+                find_box_right(ui, &mut app.find, &mut app.selection, &app.page, &songs);
+            });
+            ui.add_space(6.0);
+            widgets::note(ui, "Archived songs are hidden from Home, Search, and Library lists. Open a song's menu to restore it.", theme::regular(13.0), theme::text_dim());
+            ui.add_space(10.0);
+            list(ui, &rows, &app.liked, &songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false, mix: None }, &mut app.actions);
+        }
         // Liked Music, and the songs saved to the library: kept like any playlist.
         LibTab::Songs | LibTab::Saved => {
             let id = if tab == LibTab::Songs { super::LIKED_MUSIC } else { super::LIBRARY_SONGS };
@@ -2767,7 +3024,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 LibTab::Albums => &lib.albums,
                 LibTab::Artists => &lib.artists,
                 LibTab::Podcasts => &lib.podcasts,
-                LibTab::Songs | LibTab::Saved | LibTab::History | LibTab::Uploads | LibTab::Downloads | LibTab::Cached | LibTab::Recognized => unreachable!(),
+                LibTab::Songs | LibTab::Saved | LibTab::History | LibTab::Uploads | LibTab::Downloads | LibTab::Cached | LibTab::Recognized | LibTab::Archives => unreachable!(),
             };
             let page = &app.page;
             ui.horizontal(|ui| {
@@ -4666,6 +4923,12 @@ fn settings_themes(app: &mut App, ui: &mut Ui) {
         themes(app, ui, &shown);
     }
     installed_themes(app, ui);
+    section_label(ui, "Theme Studio & Skin Customizer", None);
+    settings_card(ui, |ui| {
+        ui.add_space(10.0);
+        theme_customizer_body(app, ui);
+        ui.add_space(10.0);
+    });
     community_themes(app, ui);
     if was_theme != app.theme_id {
         // The blur is baked into the art when it arrives: the same song needs it again.
@@ -7485,7 +7748,150 @@ fn built_in_picture(id: &str) -> Option<egui::ImageSource<'static>> {
     match id {
         "aeri" => Some(("bytes://theme/aeri.webp", include_bytes!("../../assets/themes/previews/aeri.webp")).into()),
         "classic" => Some(("bytes://theme/classic.webp", include_bytes!("../../assets/themes/previews/classic.webp")).into()),
+        "persona-4-golden" => Some(("bytes://theme/persona-4-golden.jpg", include_bytes!("../../assets/themes/previews/persona-4-golden.jpg")).into()),
+        "pioneervfd" => Some(("bytes://theme/pioneervfd.jpg", include_bytes!("../../assets/themes/previews/pioneervfd.jpg")).into()),
         _ => None,
+    }
+}
+
+/// Shared Theme & 1:1 Skin Customizer panel rendered in Settings › Themes and in
+/// Player Mode's top-right Theme popover.
+pub(super) fn theme_customizer_body(app: &mut App, ui: &mut Ui) {
+    use super::skin::{ActiveSkin, P4Wallpaper, VfdChrome, VfdGlow, VfdOelMode, VfdTint};
+    let skin = app.active_skin();
+    ui.label(RichText::new("Presets").font(theme::semibold(12.5)).color(theme::text_dim()));
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for p in crate::preset::all() {
+            if pill(ui, &p.name, None, app.theme_id == p.id).clicked() {
+                app.theme_id = p.id.clone();
+                app.art_key = None;
+                app.request_art();
+            }
+        }
+        for p in crate::preset::installed() {
+            if pill(ui, &p.name, None, app.theme_id == p.id).clicked() {
+                app.theme_id = p.id.clone();
+                app.art_key = None;
+                app.request_art();
+            }
+        }
+    });
+
+    ui.add_space(10.0);
+    ui.label(RichText::new("Appearance & Overlays").font(theme::semibold(12.5)).color(theme::text_dim()));
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for a in theme::Appearance::ALL {
+            if pill(ui, a.label(), None, app.appearance == a).clicked() {
+                app.appearance = a;
+            }
+        }
+    });
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("CRT Scanlines").font(theme::regular(12.5)).color(theme::text_dim()));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            toggle(ui, &mut app.theme_custom.scanlines, "CRT Scanlines");
+        });
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("CRT Corner Vignette").font(theme::regular(12.5)).color(theme::text_dim()));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            toggle(ui, &mut app.theme_custom.crt_vignette, "CRT Corner Vignette");
+        });
+    });
+    if app.theme_custom.scanlines {
+        ui.add(egui::Slider::new(&mut app.theme_custom.scanline_alpha, 0.03..=0.30).text("Scanline opacity"));
+    }
+
+    match skin {
+        ActiveSkin::Persona4 => {
+            ui.add_space(10.0);
+            ui.label(RichText::new("Persona 4 Golden (1:1 TV & HUD)").font(theme::semibold(12.5)).color(theme::text_dim()));
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for wp in P4Wallpaper::ALL {
+                    if pill(ui, wp.label(), None, app.theme_custom.p4_wallpaper == wp).clicked() {
+                        app.theme_custom.p4_wallpaper = wp;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            for (label, flag) in [
+                ("CRT TV Bezel & ON AIR", &mut app.theme_custom.p4_tv_frame),
+                ("CRT Scanlines", &mut app.theme_custom.p4_scanlines),
+                ("P4 Top-Bar Calendar", &mut app.theme_custom.p4_calendar),
+                ("Song Transition Banner", &mut app.theme_custom.p4_day_banner),
+                ("Dialog Box Nameplate", &mut app.theme_custom.p4_dialog_bar),
+                ("Arcana Cover Frame", &mut app.theme_custom.p4_arcana_frame),
+                ("Use Album Colors", &mut app.theme_custom.p4_album_colors),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(label).font(theme::regular(12.5)).color(theme::text_dim()));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        toggle(ui, flag, label);
+                    });
+                });
+            }
+        }
+        ActiveSkin::PioneerVfd => {
+            ui.add_space(10.0);
+            ui.label(RichText::new("PioneerVFD (DEH-P7600MP)").font(theme::semibold(12.5)).color(theme::text_dim()));
+            ui.add_space(4.0);
+            ui.label(RichText::new("Phosphor Tint (15 + Adaptive)").font(theme::regular(12.0)).color(theme::text_faint()));
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+                for tint in VfdTint::ALL {
+                    if pill(ui, tint.label(), None, app.theme_custom.vfd_tint == tint).clicked() {
+                        app.theme_custom.vfd_tint = tint;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(RichText::new("Faceplate Chrome").font(theme::regular(12.0)).color(theme::text_faint()));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for ch in VfdChrome::ALL {
+                    if pill(ui, ch.label(), None, app.theme_custom.vfd_chrome == ch).clicked() {
+                        app.theme_custom.vfd_chrome = ch;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(RichText::new("OEL Matrix Mode").font(theme::regular(12.0)).color(theme::text_faint()));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for m in VfdOelMode::ALL {
+                    if pill(ui, m.label(), None, app.theme_custom.vfd_oel == m).clicked() {
+                        app.theme_custom.vfd_oel = m;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(RichText::new("LED Glow").font(theme::regular(12.0)).color(theme::text_faint()));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for g in VfdGlow::ALL {
+                    if pill(ui, g.label(), None, app.theme_custom.vfd_glow == g).clicked() {
+                        app.theme_custom.vfd_glow = g;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.add(egui::Slider::new(&mut app.theme_custom.vfd_dim, 0.35..=1.0).text("VFD Dimmer"));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("LCD Phosphor Grid").font(theme::regular(12.5)).color(theme::text_dim()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    toggle(ui, &mut app.theme_custom.vfd_grid, "LCD Phosphor Grid");
+                });
+            });
+        }
+        ActiveSkin::None => {}
     }
 }
 
@@ -7918,7 +8324,7 @@ mod transfer_pick_tests {
     use super::*;
 
     fn rows(transfer_pick: bool) -> Rows {
-        Rows { current: Default::default(), playing: false, accent: Color32::RED, now: 0.0, hide_explicit: false, hiding: Default::default(), replays: false, transfer_pick, artist_column: false }
+        Rows { current: Default::default(), playing: false, accent: Color32::RED, now: 0.0, hide_explicit: false, hiding: Default::default(), archived: Default::default(), show_archived: false, replays: false, transfer_pick, artist_column: false }
     }
 
     /// While a transfer match is chosen, a song row picks its song; the header's Play,
@@ -8017,6 +8423,8 @@ mod song_grid_tests {
             now: 0.0,
             hide_explicit,
             hiding: Default::default(),
+            archived: Default::default(),
+            show_archived: false,
             replays: false,
             transfer_pick: false,
             artist_column: false,

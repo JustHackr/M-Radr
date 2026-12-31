@@ -1,0 +1,320 @@
+{
+  "id": "persona-4-golden",
+  "name": "Persona 4 Golden",
+  "creators": [
+    "mfayaadh"
+  ],
+  "blurb": "Persona 4 Golden TV-frame aesthetic: Midnight Channel ink, vivid yellow accents, bold rounded cards, and chunky command controls.",
+  "source": "Spicetify: mfayaadh/spicetify-persona (golden)",
+  "accent": "#ffe100",
+  "background": {
+    "mode": "accent_gradient",
+    "solid": "#14120c",
+    "np_dim": 0.34,
+    "page_dim": 0.25,
+    "scrim": 0.28,
+    "overlays": [
+      {
+        "color": "#ffe100",
+        "alpha": 0.11,
+        "x": 0.5,
+        "y": 0.96,
+        "rx": 0.78,
+        "ry": 0.42,
+        "drift": [
+          0.06,
+          0.03
+        ],
+        "drift_secs": 14.0
+      },
+      {
+        "color": "#ffe100",
+        "alpha": 0.05,
+        "x": 0.18,
+        "y": 0.18,
+        "rx": 0.45,
+        "ry": 0.35,
+        "drift": [
+          0.04,
+          0.03
+        ],
+        "drift_secs": 18.0
+      }
+    ]
+  },
+  "lyrics": {
+    "font": "Figtree",
+    "weight": "extra_bold",
+    "rem": 15.5,
+    "line_height": 1.32,
+    "line_padding_rem": 1.6,
+    "dim_alpha": 0.34,
+    "sung_color": "#ffe100",
+    "past_dim_alpha": 0.24,
+    "past_color": "#d9c88a",
+    "opacity_transition": {
+      "secs": 0.18
+    },
+    "blur_transition": {
+      "secs": 0.3
+    },
+    "rest_scale": 0.94,
+    "active_scale": 1.03,
+    "scale_secs": 0.16,
+    "scale_ease": [
+      0.2,
+      0.9,
+      0.25,
+      1.2
+    ],
+    "glow_color": "#ffe100",
+    "glow_alpha": 0.48,
+    "long_glow_alpha": 0.65,
+    "glow_rem": 0.75,
+    "aura": [
+      0.12,
+      14.0
+    ],
+    "aura_colors": [
+      "#ffe100"
+    ],
+    "marker_px": [
+      4.0,
+      22.0,
+      0.95,
+      16.0
+    ],
+    "marker_colors": [
+      "#ffe100"
+    ],
+    "instrumental": "ring",
+    "resume_look": [
+      12.0,
+      0.14,
+      0.55
+    ]
+  },
+  "cover": {
+    "layout": "split",
+    "side": "left",
+    "shape": "rounded",
+    "radius": 12.0,
+    "outline": [
+      2.0,
+      0.24
+    ],
+    "shadow": 0.75,
+    "shadow_blur": 32.0,
+    "shadow_offset": 6.0,
+    "open_scale": 0.92,
+    "open_secs": 0.42
+  },
+  "now_playing": {
+    "title_align": "left",
+    "title_px": 28.0,
+    "artist_px": 17.0,
+    "title_weight": "extra_bold",
+    "artist_weight": "semibold",
+    "title_card": {
+      "fill": 0.58,
+      "stroke": 0.42,
+      "radius": 14.0,
+      "pad": 14.0,
+      "shadow": [
+        5.0,
+        14.0,
+        0.72
+      ]
+    },
+    "switch": {
+      "back_black": true,
+      "back": 0.68,
+      "selected": 0.24,
+      "radius": 10.0,
+      "stroke": 0.35
+    }
+  },
+  "chrome": {
+    "radius": 12.0,
+    "player_bar": "floating",
+    "bar_height": 84.0,
+    "bar_radius": 18.0,
+    "bar_color": "#0e0c07",
+    "bar_margin": [
+      14.0,
+      10.0
+    ],
+    "progress_at": "bottom",
+    "progress_px": 4.0,
+    "progress_color": "#ffe100",
+    "progress_radius": 2.0,
+    "progress_thumb": true,
+    "progress_thumb_px": 6.5,
+    "progress_thumb_dot": true,
+    "progress_thumb_color": "#ffe100",
+    "progress_thumb_dot_color": "#0b0a06",
+    "progress_inset": 18.0,
+    "progress_track": 0.18,
+    "play_button": "accent",
+    "thumb_radius": 8.0,
+    "bar_title_px": 16.0,
+    "bar_title_weight": "extra_bold",
+    "bar_byline_px": 13.5,
+    "bar_byline_alpha": 0.88,
+    "bar_shadow": [
+      5.0,
+      14.0,
+      0.85
+    ],
+    "bar_border_alpha": 0.85,
+    "bar_edge_color": "#ffe100",
+    "bar_np_border": true,
+    "tip_fill": "#0e0c07",
+    "tip_text": "#fff8dc"
+  },
+  "app": {
+    "font": "Figtree",
+    "page_bg": "solid",
+    "sidebar": "solid",
+    "sidebar_border": 0.22,
+    "bar_alpha": 0.95,
+    "bar_border": true,
+    "nav": "accent",
+    "chip": "accent",
+    "chip_radius": 10.0,
+    "card_radius": 12.0,
+    "card_fill": 0.06,
+    "card_stroke": 0.24,
+    "thumb_radius": 8.0,
+    "panel_radius": 16.0,
+    "menu_radius": 14.0,
+    "menu_border": 0.45,
+    "menu_color": "#1f1b10",
+    "hover": 1.15,
+    "text_color": "#fff8dc",
+    "text_dim": "#d9c88a",
+    "np_solid": "#0e0c07",
+    "search_radius": 12.0,
+    "search_alpha": 0.82,
+    "search_border": 0.28,
+    "accent_controls": true,
+    "page_wash": [
+      0.08,
+      220.0
+    ],
+    "page_wash_color": "#ffe100",
+    "heading_px": 24.0,
+    "heading_weight": "extra_bold",
+    "header_title_px": 38.0,
+    "header_title_weight": "extra_bold",
+    "scrollbar": [
+      10.0,
+      0.55
+    ],
+    "scrollbar_color": "#ffe100",
+    "controls": {
+      "press_scale": 0.92,
+      "hover_scale": 1.04,
+      "accent_primary": true,
+      "hover_border": 0.42,
+      "spring": true,
+      "focus": {
+        "color": "#ffe100",
+        "px": 2.0,
+        "inner_px": 1.0
+      }
+    },
+    "nav_item": {
+      "radius": 12.0,
+      "hover": 0.14,
+      "selected": 0.22,
+      "selected_fill": "#ffe100",
+      "slide": 6.0
+    },
+    "chip_look": {
+      "selected_fill": "#ffe100",
+      "selected_text": "#0b0a06",
+      "border": 0.28,
+      "hover_lift": 2.0,
+      "weight": "bold"
+    },
+    "card_look": {
+      "hover_scale": 1.02,
+      "lift_px": 3.0,
+      "shadow": [
+        5.0,
+        10.0,
+        0.78
+      ],
+      "title_weight": "bold",
+      "play_hover_accent": true,
+      "play_color": "#ffe100",
+      "play_glyph_color": "#0b0a06"
+    },
+    "row_look": {
+      "radius": 10.0,
+      "hover": 0.14,
+      "hover_border": 0.35,
+      "hover_lift": 1.0,
+      "current": 0.18,
+      "current_color": "#ffe100",
+      "current_bar": 3.5,
+      "thumb_radius": 8.0
+    },
+    "menu_look": {
+      "hover": 0.18,
+      "row_radius": 10.0,
+      "row_slide": 4.0,
+      "shadow": [
+        6.0,
+        14.0,
+        0.8
+      ]
+    },
+    "search_look": {
+      "color": "#1c1a12",
+      "focus_color": "#ffe100",
+      "focus_ring": 2.0,
+      "drop_radius": 14.0,
+      "drop_ring": 0.35,
+      "item_radius": 10.0,
+      "accent_icon": true
+    },
+    "top_bar": {
+      "logo_text": "P4G M-Radr",
+      "logo_color": "#fff8dc",
+      "logo_color2": "#ffe100",
+      "logo_in_bar": true,
+      "band": [
+        0.7,
+        84.0
+      ],
+      "band_color": "#0e0c07"
+    },
+    "toast_look": {
+      "color": "#ffe100",
+      "text_color": "#0b0a06",
+      "border": [
+        0.85,
+        2.0
+      ],
+      "radius": 12.0
+    },
+    "icons": {
+      "previous": {
+        "view": [
+          24.0,
+          24.0
+        ],
+        "d": "M22 4h-5l-7 8 7 8h5l-7-8z M14 4H9l-7 8 7 8h5l-7-8z"
+      },
+      "next": {
+        "view": [
+          24.0,
+          24.0
+        ],
+        "d": "M2 4h5l7 8-7 8H2l7-8z M10 4h5l7 8-7 8h-5l7-8z"
+      }
+    }
+  }
+}

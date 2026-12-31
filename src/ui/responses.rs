@@ -335,6 +335,7 @@ impl App {
                 if let Some(h) = &mut self.home {
                     h.shelves.extend(page.shelves);
                     strip_not_interested(&mut h.shelves, &self.not_interested.gone);
+                    self.home_shelves.sync_from_live(&h.shelves, &self.hidden_home);
                     h.continuation = page.continuation;
                     h.loading_more = None;
                 }
@@ -441,7 +442,7 @@ impl App {
                 if round == self.suggest_round && self.search_text.trim() == query {
                     // Explicit songs stay out while those are hidden. (Episodes come only
                     // with podcasts shown: see `ytm::suggestions`.)
-                    hits.retain(|c| !matches!(&c.target, Target::Song(t) if (self.hide_explicit && t.explicit) || self.hiding.by_artist(t)));
+                    hits.retain(|c| !matches!(&c.target, Target::Song(t) if (self.hide_explicit && t.explicit) || self.hiding.by_artist(t) || self.archived.contains(&t.id)));
                     self.suggestions = (query, terms, hits);
                     self.suggest_sel = None;
                 }
@@ -772,7 +773,7 @@ impl App {
                 if self.smart_seed.as_ref() == Some(&seed) {
                     self.smart_seed = None;
                     if self.smart_shuffle && self.current_id() == Some(seed.as_str()) {
-                        tracks.retain(|t| !self.hiding.hides(t));
+                        tracks.retain(|t| !self.hiding.hides(t) && !self.archived.contains(&t.id));
                         self.queue.mix_in_every(tracks, self.smart_shuffle_every as usize);
                     }
                 }
@@ -793,7 +794,7 @@ impl App {
                     self.top_up();
                     return;
                 }
-                tracks.retain(|t| !self.hiding.hides(t));
+                tracks.retain(|t| !self.hiding.hides(t) && !self.archived.contains(&t.id));
                 if picked {
                     // Its answer's own chips have All selected, whichever it was.
                     self.queue.take_mix(mix.as_deref(), &seed, &tracks);
@@ -1290,6 +1291,7 @@ impl App {
         }
         // One asked for before an item was turned down, or that has it all the same.
         strip_not_interested(&mut page.shelves, &self.not_interested.gone);
+        self.home_shelves.sync_from_live(&page.shelves, &self.hidden_home);
         let mut chips = page.chips;
         // The feed marks the active mood itself; keep the bar when it doesn't send chips.
         if chips.is_empty() {

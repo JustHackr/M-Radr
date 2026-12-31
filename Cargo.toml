@@ -1,10 +1,10 @@
 [package]
 name = "ytm-rs"
-version = "0.5.3"
+version = "0.5.4"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/JustHackr/M-Radr"
-description = "M-Radr — Native YouTube Music client (fork of Aeri) with Playlist Mix mode & Nintendo 3DS Sound visualizers"
+description = "M-Radr — Native YouTube Music client (fork of Aeri) with Mix mode, Audio Visualizers, Custom Skins & Playlist Sync"
 
 [dependencies]
 anyhow = "1.0.104"

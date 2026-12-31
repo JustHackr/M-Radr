@@ -61,6 +61,12 @@ pub enum VisualizerPreset {
     Clockwork3DS,
     CyberGrid3DS,
     Kaleidoscope3DS,
+    // Studio / non-3DS visualizers
+    PlasmaWarp,
+    SpectrumBars,
+    CircularScope,
+    AuroraCurtain,
+    VfdMatrixScope,
     // Previous lightweight presets kept selectable for comparison/testing.
     TestTunnel3DS,
     TestStarfield3DS,
@@ -69,7 +75,7 @@ pub enum VisualizerPreset {
 }
 
 impl VisualizerPreset {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 16] = [
         Self::BlurredCover,
         Self::StarFox3DS,
         Self::Excitebike3DS,
@@ -77,6 +83,11 @@ impl VisualizerPreset {
         Self::Clockwork3DS,
         Self::CyberGrid3DS,
         Self::Kaleidoscope3DS,
+        Self::PlasmaWarp,
+        Self::SpectrumBars,
+        Self::CircularScope,
+        Self::AuroraCurtain,
+        Self::VfdMatrixScope,
         Self::TestTunnel3DS,
         Self::TestStarfield3DS,
         Self::TestOcean3DS,
@@ -91,6 +102,14 @@ impl VisualizerPreset {
         Self::Clockwork3DS,
         Self::CyberGrid3DS,
         Self::Kaleidoscope3DS,
+    ];
+
+    pub const MODERN: [Self; 5] = [
+        Self::PlasmaWarp,
+        Self::SpectrumBars,
+        Self::CircularScope,
+        Self::AuroraCurtain,
+        Self::VfdMatrixScope,
     ];
 
     pub const LEGACY_TESTS: [Self; 4] = [
@@ -109,6 +128,11 @@ impl VisualizerPreset {
             Self::Clockwork3DS => "clockwork_3ds",
             Self::CyberGrid3DS => "cybergrid_3ds",
             Self::Kaleidoscope3DS => "kaleidoscope_3ds",
+            Self::PlasmaWarp => "plasma_warp",
+            Self::SpectrumBars => "spectrum_bars",
+            Self::CircularScope => "circular_scope",
+            Self::AuroraCurtain => "aurora_curtain",
+            Self::VfdMatrixScope => "vfd_matrix_scope",
             Self::TestTunnel3DS => "tunnel_3ds",
             Self::TestStarfield3DS => "starfield_3ds",
             Self::TestOcean3DS => "ocean_3ds",
@@ -124,6 +148,11 @@ impl VisualizerPreset {
             "clockwork" | "clockwork_3ds" | "gears" => Self::Clockwork3DS,
             "cybergrid" | "cybergrid_3ds" => Self::CyberGrid3DS,
             "kaleidoscope" | "kaleidoscope_3ds" => Self::Kaleidoscope3DS,
+            "plasma" | "plasma_warp" | "milkdrop" => Self::PlasmaWarp,
+            "spectrum" | "spectrum_bars" | "led_spectrum" => Self::SpectrumBars,
+            "scope" | "circular_scope" | "oscilloscope" => Self::CircularScope,
+            "aurora" | "aurora_curtain" => Self::AuroraCurtain,
+            "vfd_matrix" | "vfd_matrix_scope" => Self::VfdMatrixScope,
             "tunnel_3ds" | "test_tunnel" => Self::TestTunnel3DS,
             "starfield_3ds" | "test_starfield" => Self::TestStarfield3DS,
             "ocean_3ds" | "test_ocean" => Self::TestOcean3DS,
@@ -141,6 +170,11 @@ impl VisualizerPreset {
             Self::Clockwork3DS => "3DS Clockwork",
             Self::CyberGrid3DS => "3DS Cyber Grid",
             Self::Kaleidoscope3DS => "3DS Kaleidoscope",
+            Self::PlasmaWarp => "MilkDrop Plasma",
+            Self::SpectrumBars => "LED Spectrum",
+            Self::CircularScope => "Oscilloscope Halo",
+            Self::AuroraCurtain => "Northern Aurora",
+            Self::VfdMatrixScope => "VFD Matrix Scope",
             Self::TestTunnel3DS => "Test: Tunnel",
             Self::TestStarfield3DS => "Test: Starfield",
             Self::TestOcean3DS => "Test: Ocean",
@@ -574,6 +608,18 @@ impl Default for LegacyState {
     }
 }
 
+struct ModernState {
+    peak_caps: [f32; 32],
+    peak_vel: [f32; 32],
+    shockwave: f32,
+}
+
+impl Default for ModernState {
+    fn default() -> Self {
+        Self { peak_caps: [0.0; 32], peak_vel: [0.0; 32], shockwave: 0.0 }
+    }
+}
+
 pub struct Retro3DSVisualizer {
     pub preset: VisualizerPreset,
     pub dim_alpha: f32,
@@ -585,6 +631,7 @@ pub struct Retro3DSVisualizer {
     clockwork: ClockworkState,
     kaleido: KaleidoscopeState,
     gw: GameAndWatchState,
+    modern: ModernState,
     legacy: LegacyState,
 }
 
@@ -601,6 +648,7 @@ impl Default for Retro3DSVisualizer {
             clockwork: ClockworkState::default(),
             kaleido: KaleidoscopeState::default(),
             gw: GameAndWatchState::default(),
+            modern: ModernState::default(),
             legacy: LegacyState::default(),
         }
     }
@@ -660,6 +708,21 @@ impl Retro3DSVisualizer {
             VisualizerPreset::Kaleidoscope3DS => {
                 self.paint_kaleidoscope(painter, rect, dt, parallax, audio, palette);
             }
+            VisualizerPreset::PlasmaWarp => {
+                self.paint_plasma_warp(painter, rect, dt, parallax, audio, palette);
+            }
+            VisualizerPreset::SpectrumBars => {
+                self.paint_spectrum_bars(painter, rect, dt, parallax, audio, palette);
+            }
+            VisualizerPreset::CircularScope => {
+                self.paint_circular_scope(painter, rect, parallax, audio, palette);
+            }
+            VisualizerPreset::AuroraCurtain => {
+                self.paint_aurora_curtain(painter, rect, parallax, audio, palette);
+            }
+            VisualizerPreset::VfdMatrixScope => {
+                self.paint_vfd_matrix_scope(painter, rect, audio, palette);
+            }
             VisualizerPreset::TestTunnel3DS => {
                 self.paint_legacy_tunnel(painter, rect, dt, parallax, audio, palette);
             }
@@ -680,6 +743,280 @@ impl Retro3DSVisualizer {
         }
 
         paint_vignette(painter, rect);
+    }
+
+    // -------------------------------------------------------------- Studio / Non-3DS Visualizers
+
+    fn paint_plasma_warp(
+        &mut self,
+        painter: &egui::Painter,
+        rect: Rect,
+        dt: f32,
+        parallax: (f32, f32),
+        audio: &AudioFeatures,
+        palette: [Color32; 3],
+    ) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 5, 12));
+        if self.envelopes.kick_punch > 0.7 {
+            self.modern.shockwave = 0.02;
+        } else if self.modern.shockwave > 0.0 {
+            self.modern.shockwave += dt * (1.2 + self.envelopes.smooth_energy);
+            if self.modern.shockwave > 1.3 {
+                self.modern.shockwave = 0.0;
+            }
+        }
+        let cols = 20usize;
+        let rows = 14usize;
+        let mut mesh = egui::Mesh::default();
+        let t = self.time * (0.7 + self.envelopes.smooth_energy * 0.9);
+        for r in 0..=rows {
+            let v = r as f32 / rows as f32;
+            for c in 0..=cols {
+                let u = c as f32 / cols as f32;
+                let warp_x = (v * TAU * 1.4 + t).sin() * 14.0 * (0.4 + audio.mid) + parallax.0 * 24.0;
+                let warp_y = (u * TAU * 1.2 - t * 0.8).cos() * 14.0 * (0.4 + audio.bass) + parallax.1 * 24.0;
+                let px = rect.left() + u * rect.width() + warp_x;
+                let py = rect.top() + v * rect.height() + warp_y;
+                let phase = ((u * 4.5 + t * 0.6).sin() + (v * 3.8 - t * 0.5).cos() + ((u + v) * 3.0 + t).sin()) * 0.333;
+                let band = audio.bands[(c + r * 3) % 32];
+                let mix = (phase * 0.5 + 0.5 + band * 0.35).clamp(0.0, 1.0);
+                let base_col = if mix < 0.5 {
+                    lerp_color(palette[0], palette[1], mix * 2.0)
+                } else {
+                    lerp_color(palette[1], palette[2], (mix - 0.5) * 2.0)
+                };
+                let intensity = (0.32 + self.envelopes.kick_punch * 0.25 + band * 0.42).clamp(0.0, 1.0);
+                mesh.colored_vertex(Pos2::new(px, py), base_col.linear_multiply(intensity));
+            }
+        }
+        let stride = (cols + 1) as u32;
+        for r in 0..rows as u32 {
+            for c in 0..cols as u32 {
+                let i0 = r * stride + c;
+                let i1 = i0 + 1;
+                let i2 = i0 + stride;
+                let i3 = i2 + 1;
+                mesh.add_triangle(i0, i1, i2);
+                mesh.add_triangle(i1, i3, i2);
+            }
+        }
+        painter.add(Shape::mesh(mesh));
+
+        // Harmonic Lissajous glow ribbons
+        let center = rect.center() + Vec2::new(parallax.0 * 30.0, parallax.1 * 20.0);
+        let rx = rect.width() * (0.28 + self.envelopes.kick_punch * 0.08);
+        let ry = rect.height() * (0.28 + audio.mid * 0.08);
+        for pass in 0..2 {
+            let pts: Vec<Pos2> = (0..=96)
+                .map(|k| {
+                    let a = (k as f32 / 96.0) * TAU;
+                    let b = audio.bands[k % 32];
+                    let mul = 1.0 + b * 0.25;
+                    let x = center.x + (a * (2.0 + pass as f32) + self.time * 1.1).sin() * rx * mul;
+                    let y = center.y + (a * 3.0 - self.time * 0.85).cos() * ry * mul;
+                    Pos2::new(x, y)
+                })
+                .collect();
+            let col = palette[(pass + 1) % 3].linear_multiply(0.55 + self.envelopes.snare_flash * 0.45);
+            painter.add(Shape::line(pts, Stroke::new(5.5, col.linear_multiply(0.24))));
+        }
+
+        if self.modern.shockwave > 0.0 {
+            let radius = self.modern.shockwave * rect.width().max(rect.height()) * 0.6;
+            let fade = (1.0 - (self.modern.shockwave / 1.3)).clamp(0.0, 1.0);
+            painter.circle_stroke(center, radius, Stroke::new(3.5, palette[2].linear_multiply(fade * 0.65)));
+        }
+    }
+
+    fn paint_spectrum_bars(
+        &mut self,
+        painter: &egui::Painter,
+        rect: Rect,
+        dt: f32,
+        parallax: (f32, f32),
+        audio: &AudioFeatures,
+        palette: [Color32; 3],
+    ) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 8, 14));
+        let bars = 32usize;
+        let pad_x = rect.width() * 0.06;
+        let span_w = (rect.width() - pad_x * 2.0).max(100.0);
+        let bw = span_w / bars as f32;
+        let base_y = rect.bottom() - rect.height() * 0.14 + parallax.1 * 18.0;
+        let max_h = rect.height() * 0.62;
+        let seg_h = 8.0_f32;
+        let seg_gap = 3.0_f32;
+
+        for i in 0..bars {
+            let target = (audio.bands[i] * (0.95 + self.envelopes.kick_punch * 0.25)).clamp(0.03, 1.0);
+            if target >= self.modern.peak_caps[i] {
+                self.modern.peak_caps[i] = target;
+                self.modern.peak_vel[i] = 0.0;
+            } else {
+                self.modern.peak_vel[i] += dt * 1.15;
+                self.modern.peak_caps[i] = (self.modern.peak_caps[i] - self.modern.peak_vel[i] * dt).max(target);
+            }
+            let h = target * max_h;
+            let x0 = rect.left() + pad_x + i as f32 * bw + bw * 0.14 + parallax.0 * 14.0;
+            let x1 = rect.left() + pad_x + (i + 1) as f32 * bw - bw * 0.14 + parallax.0 * 14.0;
+            let active_segs = (h / (seg_h + seg_gap)).ceil() as usize;
+            let total_segs = (max_h / (seg_h + seg_gap)).floor() as usize;
+
+            for s in 0..active_segs.min(total_segs) {
+                let frac = s as f32 / total_segs.max(1) as f32;
+                let col = if frac < 0.55 {
+                    lerp_color(palette[0], palette[1], frac / 0.55)
+                } else {
+                    lerp_color(palette[1], palette[2], (frac - 0.55) / 0.45)
+                };
+                let sy1 = base_y - s as f32 * (seg_h + seg_gap);
+                let sy0 = sy1 - seg_h;
+                painter.rect_filled(Rect::from_min_max(Pos2::new(x0, sy0), Pos2::new(x1, sy1)), 1.5, col.linear_multiply(0.92));
+            }
+            // Reflection beneath baseline
+            let refl_h = h * 0.22;
+            painter.rect_filled(
+                Rect::from_min_max(Pos2::new(x0, base_y + 4.0), Pos2::new(x1, base_y + 4.0 + refl_h)),
+                1.5,
+                palette[0].linear_multiply(0.16),
+            );
+            // Peak-hold LED cap
+            let cap_y = base_y - self.modern.peak_caps[i] * max_h;
+            painter.rect_filled(
+                Rect::from_min_max(Pos2::new(x0, cap_y - 4.0), Pos2::new(x1, cap_y)),
+                1.0,
+                palette[2].linear_multiply(0.95),
+            );
+        }
+    }
+
+    fn paint_circular_scope(
+        &mut self,
+        painter: &egui::Painter,
+        rect: Rect,
+        parallax: (f32, f32),
+        audio: &AudioFeatures,
+        palette: [Color32; 3],
+    ) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 8, 16));
+        let center = rect.center() + Vec2::new(parallax.0 * 32.0, parallax.1 * 24.0);
+        let base_r = rect.height().min(rect.width()) * 0.24;
+
+        for ring in 0..3 {
+            let mul = 1.0 + ring as f32 * 0.28 + self.envelopes.kick_punch * 0.14;
+            let spin = self.time * (0.45 - ring as f32 * 0.2) * if ring % 2 == 0 { 1.0 } else { -1.0 };
+            let pts_count = 96usize;
+            let mut pts = Vec::with_capacity(pts_count + 1);
+            for k in 0..=pts_count {
+                let a = (k as f32 / pts_count as f32) * TAU;
+                let band_a = audio.bands[(k * 32 / pts_count) % 32];
+                let wave = ((a * (6.0 + ring as f32 * 2.0) + spin * 3.0).sin()) * (8.0 + audio.treble * 26.0);
+                let r = base_r * mul + band_a * 72.0 + wave;
+                pts.push(Pos2::new(center.x + a.cos() * r, center.y + a.sin() * r));
+            }
+            let col = palette[ring % 3].linear_multiply(0.85);
+            painter.add(Shape::line(pts.clone(), Stroke::new(6.0, col.linear_multiply(0.18))));
+            painter.add(Shape::line(pts, Stroke::new(2.0 + self.envelopes.snare_flash * 1.4, col)));
+        }
+
+        // Orbiting harmonic nodes
+        for i in 0..24 {
+            let a = (i as f32 / 24.0) * TAU + self.time * 0.6;
+            let band = audio.bands[i];
+            let r = base_r * 1.95 + band * 55.0;
+            let pos = Pos2::new(center.x + a.cos() * r, center.y + a.sin() * r);
+            painter.circle_filled(pos, 2.2 + band * 4.5, palette[i % 3].linear_multiply(0.75));
+        }
+    }
+
+    fn paint_aurora_curtain(
+        &mut self,
+        painter: &egui::Painter,
+        rect: Rect,
+        parallax: (f32, f32),
+        audio: &AudioFeatures,
+        palette: [Color32; 3],
+    ) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(4, 8, 18));
+        // Subtle night sky stars
+        for s in &self.legacy.stars {
+            let px = rect.left() + ((s.x * 0.14 + 0.5).clamp(0.02, 0.98)) * rect.width() + parallax.0 * 14.0;
+            let py = rect.top() + ((s.y * 0.12 + 0.35).clamp(0.02, 0.68)) * rect.height() + parallax.1 * 10.0;
+            let twinkle = 0.35 + 0.65 * ((self.time * 2.0 + s.z).sin().abs()) * (0.6 + audio.treble * 0.5);
+            painter.circle_filled(Pos2::new(px, py), 1.3, Color32::from_white_alpha((twinkle * 180.0) as u8));
+        }
+
+        for layer in 0..3 {
+            let fl = layer as f32;
+            let cols = 32usize;
+            let mut mesh = egui::Mesh::default();
+            let base_y = rect.top() + rect.height() * (0.28 + fl * 0.11) + parallax.1 * (16.0 + fl * 8.0);
+            for c in 0..=cols {
+                let u = c as f32 / cols as f32;
+                let x = rect.left() + u * rect.width();
+                let band = audio.bands[(c + layer * 4) % 32];
+                let wave = (u * 5.0 + self.time * (0.45 + fl * 0.15) + fl).sin() * (28.0 + audio.mid * 36.0);
+                let top_y = base_y + wave - (65.0 + band * 150.0 + self.envelopes.kick_punch * 45.0);
+                let bot_y = base_y + wave + 55.0;
+                let col = palette[(layer + (c / 11)) % 3];
+                let top_col = col.linear_multiply(0.02);
+                let mid_col = col.linear_multiply(0.32 + band * 0.45 + self.envelopes.snare_flash * 0.2);
+                mesh.colored_vertex(Pos2::new(x, top_y), top_col);
+                mesh.colored_vertex(Pos2::new(x, (top_y + bot_y) * 0.5), mid_col);
+                mesh.colored_vertex(Pos2::new(x, bot_y), Color32::TRANSPARENT);
+            }
+            for c in 0..cols as u32 {
+                let b = c * 3;
+                mesh.add_triangle(b, b + 3, b + 1);
+                mesh.add_triangle(b + 3, b + 4, b + 1);
+                mesh.add_triangle(b + 1, b + 4, b + 2);
+                mesh.add_triangle(b + 4, b + 5, b + 2);
+            }
+            painter.add(Shape::mesh(mesh));
+        }
+    }
+
+    fn paint_vfd_matrix_scope(&mut self, painter: &egui::Painter, rect: Rect, audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(2, 6, 12));
+        let phosphor = palette[0];
+        let bright = lerp_color(phosphor, Color32::WHITE, 0.35);
+        // Perspective dot grid
+        let horizon = rect.top() + rect.height() * 0.46;
+        let rows = 8;
+        for r in 0..rows {
+            let t = r as f32 / rows as f32;
+            let y = egui::lerp(horizon..=rect.bottom(), t * t);
+            painter.hline(rect.x_range(), y, Stroke::new(1.0, phosphor.linear_multiply(0.18 + t * 0.25)));
+        }
+        for i in -8..=8 {
+            let fi = i as f32 / 8.0;
+            let top = Pos2::new(rect.center().x + fi * rect.width() * 0.18, horizon);
+            let bot = Pos2::new(rect.center().x + fi * rect.width() * 0.85, rect.bottom());
+            painter.line_segment([top, bot], Stroke::new(1.0, phosphor.linear_multiply(0.2)));
+        }
+        // Segmented VFD phosphor matrix cells
+        let cols = 28usize;
+        let pad_x = rect.width() * 0.08;
+        let cell_w = ((rect.width() - pad_x * 2.0) / cols as f32).max(6.0);
+        let max_rows = 18usize;
+        let cell_h = (rect.height() * 0.44 / max_rows as f32).max(4.0);
+        let base_y = horizon - 12.0;
+        for c in 0..cols {
+            let band = audio.bands[(c * 32 / cols) % 32];
+            let lit_rows = ((band * max_rows as f32) as usize).min(max_rows);
+            for r in 0..max_rows {
+                let x = rect.left() + pad_x + c as f32 * cell_w + 1.5;
+                let y = base_y - (r as f32 + 1.0) * cell_h;
+                let r_rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(cell_w - 3.0, cell_h - 2.0));
+                let col = if r < lit_rows {
+                    if r > max_rows - 4 { palette[1] } else if r == lit_rows - 1 { bright } else { phosphor }
+                } else {
+                    phosphor.linear_multiply(0.08)
+                };
+                painter.rect_filled(r_rect, 1.0, col);
+            }
+        }
+        paint_scanlines(painter, rect, 28);
     }
 
     // -------------------------------------------------------------- 1. StarFox3DS (Corneria + 3DS Wing Corridor)

@@ -69,18 +69,27 @@ pub struct Playlist {
     pub skipped: usize,
 }
 
-/// What to transfer.
+/// What to transfer or sync (Spotify playlist/Liked Songs, public Apple Music playlist,
+/// or a local Apple Music XML / M3U / CSV export).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Source {
     Playlist(String),
     /// The signed-in user's Liked Songs.
     Liked,
+    /// Public Apple Music playlist (`music.apple.com/<storefront>/playlist/.../<id>`).
+    ApplePlaylist { storefront: String, id: String },
+    /// Local Apple Music XML, `.m3u` / `.m3u8`, or `.csv` playlist export.
+    LocalFile { path: String, name: String },
 }
 
 impl Source {
-    /// An open.spotify.com playlist link, a `spotify:playlist:` URI, or a bare id.
+    /// An open.spotify.com playlist link, `spotify:playlist:` URI, bare Spotify id, or Apple Music playlist URL.
     pub fn parse(link: &str) -> Result<Self> {
         let link = link.trim();
+        if link.contains("apple.com") {
+            let (storefront, id) = super::apple::parse_url(link)?;
+            return Ok(Self::ApplePlaylist { storefront, id });
+        }
         if link.ends_with("/collection/tracks") {
             return Ok(Self::Liked);
         }
@@ -102,11 +111,24 @@ impl Source {
         Ok(Self::Playlist(id.to_owned()))
     }
 
-    /// The key saved progress is filed under.
-    pub fn key(&self) -> &str {
+    pub fn is_apple_key(key: &str) -> bool {
+        key.starts_with("apple_")
+    }
+
+    /// The key saved progress is filed under (safe for filenames on all OSes).
+    pub fn key(&self) -> String {
         match self {
-            Self::Playlist(id) => id,
-            Self::Liked => "liked",
+            Self::Playlist(id) => id.clone(),
+            Self::Liked => "liked".to_owned(),
+            Self::ApplePlaylist { storefront, id } => format!("apple_{storefront}_{id}"),
+            Self::LocalFile { path, .. } => {
+                let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+                for b in path.as_bytes() {
+                    h ^= u64::from(*b);
+                    h = h.wrapping_mul(0x0000_0100_0000_01b3);
+                }
+                format!("file_{h:016x}")
+            }
         }
     }
 }

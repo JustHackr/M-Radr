@@ -450,6 +450,29 @@ impl App {
             Action::RemoveLike(track) => self.request_unlike(Unlike::Rating(track)),
             // A hidden song staged to follow gapless is dropped (`sync_staged`).
             Action::Hide(t, hide) => self.change_hidden(|h| h.set_song(&t, hide)),
+            Action::Archive(t, archive) => {
+                let title = t.title.clone();
+                if std::sync::Arc::make_mut(&mut self.archived).set_archived(t, archive) {
+                    self.find.archived = std::sync::Arc::new(self.archived.ids.clone());
+                    self.toast(if archive {
+                        format!("Archived \"{title}\"")
+                    } else {
+                        format!("Restored \"{title}\" from Archives")
+                    });
+                }
+            }
+            Action::PinForever(entry, pin) => {
+                let title = entry.title.clone();
+                if pin {
+                    self.pinned_forever.pin(entry);
+                    self.toast(format!("Pinned \"{title}\" to Home"));
+                } else if self.pinned_forever.unpin(&entry.target) {
+                    self.toast(format!("Unpinned \"{title}\""));
+                }
+            }
+            Action::MovePinned(target, delta) => {
+                self.pinned_forever.move_target(&target, delta);
+            }
             Action::HideArtist { ids, name, hide } => {
                 self.change_hidden(|h| h.set_artist(&ids, &name, hide));
                 if hide {

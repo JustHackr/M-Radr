@@ -1082,6 +1082,9 @@ pub mod icon {
     pub const EYE: char = '\u{f0002}';
     pub const EYE_OFF: char = '\u{f0003}';
     pub const MIC_VOCAL_OFF: char = '\u{f0004}';
+    pub const ARCHIVE: char = '\u{f0005}';
+    pub const PALETTE: char = '\u{f0006}';
+    pub const SLIDERS: char = '\u{f0007}';
     pub const COPY: char = '\u{e09e}';
     pub const LINK: char = '\u{e102}';
     pub const CROWN: char = '\u{e1d6}';

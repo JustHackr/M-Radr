@@ -6,6 +6,7 @@
 //! private playlist or like the songs. The UI reads the shared [`Job`] each frame.
 //! Progress is saved as it goes, so quitting or losing the connection never repeats work.
 
+pub mod apple;
 pub mod spotify;
 pub mod sync;
 
@@ -296,7 +297,7 @@ impl Transfer {
     fn find_resumable(&self) -> Option<Resumable> {
         let newest = std::fs::read_dir(self.dir()).ok()?.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())?;
         let s: Saved = serde_json::from_slice(&std::fs::read(newest.path()).ok()?).ok()?;
-        let source = if s.key == "liked" { Source::Liked } else { Source::Playlist(s.key.clone()) };
+        let source = Source::parse_key(&s.key);
         Some(Resumable {
             source,
             name: s.name,
@@ -410,9 +411,14 @@ impl Transfer {
         let this = self.clone();
         rt.spawn(async move {
             let res = async {
-                let Source::Playlist(id) = Source::parse(&link)? else { unreachable!() };
-                let client = spotify::Client::connect(this.cookie().as_deref(), &this.data_dir).await?;
-                client.playlist_info(&id).await
+                match Source::parse(&link)? {
+                    Source::Playlist(id) => {
+                        let client = spotify::Client::connect(this.cookie().as_deref(), &this.data_dir).await?;
+                        client.playlist_info(&id).await
+                    }
+                    Source::ApplePlaylist { storefront, id } => apple::playlist_info(&storefront, &id).await,
+                    Source::Liked | Source::LocalFile { .. } => unreachable!(),
+                }
             }
             .await
             .map_err(|e| e.to_string());
@@ -674,7 +680,7 @@ impl Transfer {
         match self.load_saved(&source).filter(|s| s.dest == dest && !review) {
             // A review: the link's doubtful songs, into the playlist it has.
             _ if review => {
-                let (link, at) = self.review_songs(source.key())?;
+                let (link, at) = self.review_songs(&source.key())?;
                 self.with_job(|j| {
                     j.name = link.name.clone();
                     j.art = link.art.clone();
@@ -699,18 +705,25 @@ impl Transfer {
             }),
             None => {
                 let t = Instant::now();
-                let cookie = self.cookie();
-                anyhow::ensure!(cookie.is_some() || source != Source::Liked, crate::tr!("transfer-error-liked-signed-out"));
-                let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir).await?;
                 let progress = |done: usize, total: usize| {
                     self.with_job(|j| j.read = (done, total));
                     self.wake();
                 };
-                let playlist = match &source {
-                    Source::Playlist(id) => client.playlist(id, progress).await?,
-                    Source::Liked => client.liked(progress).await?,
+                let mut playlist = match &source {
+                    Source::ApplePlaylist { storefront, id } => apple::playlist(storefront, id).await?,
+                    Source::LocalFile { path, .. } => apple::parse_local_file(Path::new(path))?,
+                    Source::Playlist(id) => {
+                        let cookie = self.cookie();
+                        let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir).await?;
+                        client.playlist(id, progress).await?
+                    }
+                    Source::Liked => {
+                        let cookie = self.cookie();
+                        anyhow::ensure!(cookie.is_some(), crate::tr!("transfer-error-liked-signed-out"));
+                        let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir).await?;
+                        client.liked(progress).await?
+                    }
                 };
-                let mut playlist = playlist;
                 // Dev hook: YTM_TRANSFER_LIMIT=<n> keeps the first n songs.
                 if let Some(n) = std::env::var("YTM_TRANSFER_LIMIT").ok().and_then(|n| n.parse().ok()) {
                     playlist.tracks.truncate(n);
@@ -835,7 +848,7 @@ impl Transfer {
         });
         if review {
             if !dry {
-                self.settle_review(source.key());
+                self.settle_review(&source.key());
             }
             return Ok(());
         }
@@ -1049,7 +1062,15 @@ impl Transfer {
 
 impl Source {
     fn parse_key(key: &str) -> Self {
-        if key == "liked" { Source::Liked } else { Source::Playlist(key.to_owned()) }
+        if key == "liked" {
+            return Source::Liked;
+        }
+        if let Some(rest) = key.strip_prefix("apple_")
+            && let Some((sf, id)) = rest.split_once('_')
+        {
+            return Source::ApplePlaylist { storefront: sf.to_owned(), id: id.to_owned() };
+        }
+        Source::Playlist(key.to_owned())
     }
 }
 

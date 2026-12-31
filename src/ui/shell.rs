@@ -374,6 +374,10 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
         let c = crate::preset::paint(&look.app.page_wash_color, app.accent_color());
         vgradient(&painter, Rect::from_min_size(screen.min, vec2(screen.width(), px)), theme::with_alpha(c, a), Color32::TRANSPARENT);
     }
+    let skin = app.active_skin();
+    if skin != super::skin::ActiveSkin::None {
+        super::skin::paint_skin_atmosphere(&painter, screen, skin, &app.theme_custom, app.accent_color(), now);
+    }
 }
 
 /// A theme's soft light: an ellipse of colour fading out. Six triangles' worth of rings,
@@ -1568,6 +1572,11 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
             if !in_notch {
                 let (r, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
                 account_button(app, ui, r, resp, 18.0);
+            }
+            if app.active_skin() == super::skin::ActiveSkin::Persona4 && app.theme_custom.p4_calendar {
+                ui.add_space(8.0);
+                let cal_accent = app.accent_color();
+                super::skin::p4_calendar_badge(ui, &mut app.theme_custom, cal_accent);
             }
             if app.loading {
                 ui.add_space(10.0);
@@ -3295,6 +3304,29 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
             let hit = Rect::from_x_y_ranges(right - time_w..=right, at.y..=at.y + g.size().y);
             widgets::time_toggle(ui, hit, at, g, time_c, &mut app.time_left);
         }
+    }
+    let skin = app.active_skin();
+    let accent_now = app.accent_color();
+    match skin {
+        super::skin::ActiveSkin::Persona4 if app.theme_custom.p4_dialog_bar => {
+            let artist_name = track.as_ref().map(crate::model::Track::artist_line).unwrap_or_default();
+            super::skin::paint_p4_dialog_nameplate(ui.painter(), full, &artist_name, accent_now);
+        }
+        super::skin::ActiveSkin::PioneerVfd => {
+            super::skin::paint_vfd_faceplate(ui.painter(), full, &app.theme_custom, accent_now);
+            let dt = ui.input(|i| i.unstable_dt).clamp(0.004, 0.05);
+            let features = app.vis_analyzer.update(&app.audio.status.tap, dt, playing);
+            if let Some(att_muted) = super::skin::paint_vfd_bar_oel(ui, full, &mut app.theme_custom, accent_now, &features, now, playing) {
+                app.theme_custom.vfd_att_muted = att_muted;
+                if att_muted {
+                    app.theme_custom.vfd_pre_att_vol = app.audio.volume().max(0.05);
+                    app.audio.set_volume(0.0);
+                } else {
+                    app.audio.set_volume(app.theme_custom.vfd_pre_att_vol.clamp(0.05, 1.0));
+                }
+            }
+        }
+        _ => {}
     }
 }
 

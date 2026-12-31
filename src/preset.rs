@@ -2650,7 +2650,7 @@ mod tests {
     #[test]
     fn the_app_comes_with_two_themes() {
         let ids: Vec<&str> = all().iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["aeri", "classic"]);
+        assert_eq!(ids, ["aeri", "classic", "persona-4-golden", "pioneervfd"]);
         assert_eq!(RETIRED.len(), 28);
         for id in RETIRED {
             assert!(valid_id(id) && !is_builtin(id) && is_retired(id), "{id}");
@@ -2813,7 +2813,7 @@ mod tests {
     fn the_apps_own_theme_answers_to_its_old_id() {
         let dir = theme_dir("old-id");
         assert_eq!((DEFAULT_ID, current_id("ytm-rs"), current_id("aeri"), current_id("classic")), ("aeri", "aeri", "aeri", "classic"));
-        assert!(std::ptr::eq(get("ytm-rs"), &all()[0]) && get("ytm-rs").name == "Aeri");
+        assert!(std::ptr::eq(get("ytm-rs"), &all()[0]) && get("ytm-rs").name == "M-Radr");
         assert!(is_builtin("ytm-rs") && all().iter().all(|p| p.id != "ytm-rs"));
         assert_eq!(install(&dir, &theme_json("ytm-rs", "Mine")).err(), Some(InstallError::BuiltIn));
         assert!(!dir.exists() && !remove(&dir, "ytm-rs"));
@@ -2821,7 +2821,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("ytm-rs.json"), theme_json("ytm-rs", "Mine")).unwrap();
         load_installed(&dir);
-        assert!(!is_installed("ytm-rs") && get("ytm-rs").name == "Aeri");
+        assert!(!is_installed("ytm-rs") && get("ytm-rs").name == "M-Radr");
         // One that only says it's from the app, by its old name, is like any other.
         let mut v: serde_json::Value = serde_json::from_str(&theme_json("test-old-source", "Theirs")).unwrap();
         (v["source"], v["creators"]) = ("ytm-rs".into(), serde_json::json!(["ytm-rs"]));

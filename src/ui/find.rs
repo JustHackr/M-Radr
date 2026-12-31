@@ -4,6 +4,7 @@
 //! out here too.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -49,6 +50,8 @@ pub struct ListFind {
     pub hide_explicit: bool,
     /// Songs by hidden artists are left out too.
     pub hiding: Arc<Hidden>,
+    /// Archived song IDs: hidden from catalogue views, shown in Library › Archives.
+    pub archived: Arc<HashSet<String>>,
     /// Each list's sort but the default, by [`list_id`]; the most recently sorted first.
     pub sorts: Vec<(String, Sort)>,
     /// A list whose sort waits until all of it is in.
@@ -68,6 +71,7 @@ struct Memo {
     query: String,
     hide_explicit: bool,
     hiding: Arc<Hidden>,
+    archived: Arc<HashSet<String>>,
     own: bool,
     sort: Sort,
     list: ListKey,
@@ -108,10 +112,12 @@ fn list_key(tracks: &[Track]) -> ListKey {
 }
 
 impl ListFind {
-    /// `t` isn't listed on `page`: explicit while those are hidden, or by a hidden artist
-    /// whose own list it isn't.
+    /// `t` isn't listed on `page`: explicit while those are hidden, by a hidden artist
+    /// whose own list it isn't, or archived outside Library › Archives.
     pub fn leaves_out(&self, page: &Page, t: &Track) -> bool {
-        (self.hide_explicit && t.explicit) || (self.own.as_ref() != Some(page) && self.hiding.by_artist(t))
+        (self.hide_explicit && t.explicit)
+            || (self.own.as_ref() != Some(page) && self.hiding.by_artist(t))
+            || (*page != Page::Library(super::LibTab::Archives) && self.archived.contains(&t.id))
     }
 
     /// `own`: `page` is a hidden artist's own list, so their songs are listed there.
@@ -132,7 +138,15 @@ impl ListFind {
         let own = self.own.as_ref() == Some(page);
         let list = list_key(tracks);
         let mut memo = self.memo.borrow_mut();
-        if let Some(m) = memo.as_ref().filter(|m| m.query == asked && m.hide_explicit == self.hide_explicit && Arc::ptr_eq(&m.hiding, &self.hiding) && m.own == own && m.sort == sort && m.list == list) {
+        if let Some(m) = memo.as_ref().filter(|m| {
+            m.query == asked
+                && m.hide_explicit == self.hide_explicit
+                && Arc::ptr_eq(&m.hiding, &self.hiding)
+                && Arc::ptr_eq(&m.archived, &self.archived)
+                && m.own == own
+                && m.sort == sort
+                && m.list == list
+        }) {
             return Some(Rc::clone(&m.rows));
         }
         let query = fold(asked);
@@ -149,7 +163,7 @@ impl ListFind {
         };
         sort_rows(&mut rows, tracks, sort);
         let rows: Rc<[usize]> = rows.into();
-        *memo = Some(Memo { query: asked.to_owned(), hide_explicit: self.hide_explicit, hiding: Arc::clone(&self.hiding), own, sort, list, rows: Rc::clone(&rows) });
+        *memo = Some(Memo { query: asked.to_owned(), hide_explicit: self.hide_explicit, hiding: Arc::clone(&self.hiding), archived: Arc::clone(&self.archived), own, sort, list, rows: Rc::clone(&rows) });
         Some(rows)
     }
 
@@ -230,7 +244,11 @@ impl ListFind {
 
     /// How many of `tracks` `page` lists.
     fn total(&self, page: &Page, tracks: &[Track]) -> usize {
-        if self.hide_explicit || !self.hiding.artists.is_empty() { tracks.iter().filter(|t| !self.leaves_out(page, t)).count() } else { tracks.len() }
+        if self.hide_explicit || !self.hiding.artists.is_empty() || (!self.archived.is_empty() && *page != Page::Library(super::LibTab::Archives)) {
+            tracks.iter().filter(|t| !self.leaves_out(page, t)).count()
+        } else {
+            tracks.len()
+        }
     }
 
     /// Whether `page`'s list of `tracks` has the box: a short one doesn't.

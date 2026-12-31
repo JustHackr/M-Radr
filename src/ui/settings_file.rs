@@ -11,8 +11,9 @@ use super::App;
 
 /// What a settings file says it is: the app's old name, which older versions look for too.
 const APP: &str = "ytm-rs settings";
-/// What one may say as well.
-const APP_NOW: &str = "Aeri settings";
+/// What one may say as well (plus legacy upstream name on import).
+const APP_LEGACY: &str = "Aeri settings";
+const APP_NOW: &str = "M-Radr settings";
 const VERSION: u32 = 1;
 /// No file of preferences comes close; a bigger one isn't read.
 pub const MAX_BYTES: u64 = 1 << 20;
@@ -26,7 +27,7 @@ pub const KEYS: &[&str] = &[
     "crossfade_skips", "eq", "eq_gains", "eq_no_clip", "crossfeed", "mono", "balance", "tempo", "podcast_speed", "keep_pitch", "reverb_room", "sing_on", "sing_level", "sing_model",
     // Content
     "hide_search_videos", "home_videos", "home_video_widescreen", "hide_explicit", "playlist_suggestions", "podcasts", "comments", "restricted_mode", "content_language", "content_country",
-    "hidden_home_sections", "hidden_tracks", "hidden_song_titles", "hidden_artists", "start_page", "youtube_links",
+    "hidden_home_sections", "home_shelves", "hidden_tracks", "hidden_song_titles", "hidden_artists", "archived_songs", "pinned_forever", "start_page", "youtube_links",
     // Likes and dislikes
     "ratings_player_button", "ratings_list_icons", "ratings_dim_disliked", "ratings_skip_disliked", "ratings_confirm_unlike",
     "ratings_unlike_notices", "ratings_dislike_notices", "ratings_unlike_hold_ms",
@@ -36,7 +37,7 @@ pub const KEYS: &[&str] = &[
     "audio_cache", "audio_cache_gb", "listening_history",
     // Look
     "language", "appearance", "custom_accent", "theme", "font", "accent_controls", "anim_bg", "bg_speed", "bg_brightness",
-    "anim_speed", "flat_bg", "flat_color", "glass_on", "classic_titlebar", "reactive_bg", "visualizer", "fs_vis_preset", "fs_vis_palette", "fs_vis_dim", "dim_bright",
+    "anim_speed", "flat_bg", "flat_color", "glass_on", "theme_custom", "classic_titlebar", "reactive_bg", "visualizer", "fs_vis_preset", "fs_vis_palette", "fs_vis_dim", "dim_bright",
     "high_refresh", "smooth_scroll", "always_show_scrollbars", "compact_collection_actions", "rubber_band", "seek_knob_always", "waveform_seek_bar", "quality_badge", "centered_search_bar", "artist_column", "playlist_track_numbers", "hide_covers", "time_left", "sidebar_collapsed", "np_art", "np_queue_beside", "np_playlist", "np_look", "np_rest", "lyrics_hide_bar", "lyrics_hide_title",
     // Lyrics
     "show_roman", "roman_only", "show_trans", "quick_lyric_scroll", "lyrics_full_rate", "lyric_providers", "lyric_lang", "lyric_fallback_lang", "lyric_skip_languages", "lyric_skip_romanization", "lyric_offset",
@@ -70,7 +71,7 @@ pub(super) fn fits(k: &str, v: &str) -> bool {
     let number = |v: &str| v.parse::<f64>().is_ok_and(f64::is_finite);
     match k {
         "eq_gains" => v.split(',').all(number),
-        "hidden_home_sections" | "hidden_tracks" | "hidden_song_titles" | "hidden_artists" | "discord" => serde_json::from_str::<serde_json::Value>(v).is_ok(),
+        "hidden_home_sections" | "home_shelves" | "hidden_tracks" | "hidden_song_titles" | "hidden_artists" | "archived_songs" | "pinned_forever" | "theme_custom" | "discord" => serde_json::from_str::<serde_json::Value>(v).is_ok(),
         "flat_color" => crate::preset::hex(v).is_some(),
         "anim_speed" => v == "off" || number(v),
         _ if NUMBERS.contains(&k) => number(v),
@@ -143,7 +144,7 @@ impl App {
     pub(super) fn pick_settings_export(&self, ctx: &egui::Context) {
         let (slot, ctx) = (self.settings_file.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let dialog = rfd::FileDialog::new().set_title(crate::tr!("settings-export-settings-title")).set_file_name("Aeri settings.json").add_filter("JSON", &["json"]);
+            let dialog = rfd::FileDialog::new().set_title(crate::tr!("settings-export-settings-title")).set_file_name("M-Radr settings.json").add_filter("JSON", &["json"]);
             if let Some(path) = super::picking(|| dialog.save_file()) {
                 *slot.lock().unwrap() = Some(Picked::Export(path));
                 ctx.request_repaint();
@@ -212,7 +213,7 @@ fn from_elsewhere(settings: &mut BTreeMap<String, String>) {
 /// have saved fails the whole file.
 pub fn parse(text: &str) -> Result<BTreeMap<String, String>, Bad> {
     let file: File = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| Bad::NotSettings)?;
-    if ![APP, APP_NOW].contains(&file.app.as_str()) {
+    if ![APP, APP_NOW, APP_LEGACY].contains(&file.app.as_str()) {
         return Err(Bad::NotSettings);
     }
     if file.version > VERSION {
@@ -311,7 +312,7 @@ mod tests {
 
     #[test]
     fn a_file_by_either_of_the_apps_names_is_imported() {
-        for app in ["ytm-rs settings", "Aeri settings"] {
+        for app in ["ytm-rs settings", "Aeri settings", "M-Radr settings"] {
             let text = serde_json::json!({ "app": app, "version": 1, "settings": { "theme": "ytm-rs" } }).to_string();
             let settings = parse(&text).unwrap();
             // The theme by its old id is the app's own, once the app starts again with it.

@@ -7,6 +7,7 @@ mod ab_loop;
 mod account;
 mod actions;
 mod aerilink;
+mod archive;
 mod arrive;
 mod autoscroll;
 mod bar_swipe;
@@ -55,9 +56,12 @@ mod row_drag;
 mod saved;
 mod settings_file;
 mod seek_wheel;
+mod pinned;
 mod shell;
+mod shelves;
 mod shuffle;
 mod sing;
+mod skin;
 mod titlebar;
 mod visualizer_3ds;
 mod volume_wheel;
@@ -145,13 +149,15 @@ pub enum LibTab {
     Cached,
     /// What Recognize song found, kept on this computer.
     Recognized,
+    /// Songs archived by the user: hidden from catalogue, kept here to play or restore.
+    Archives,
 }
 
 impl LibTab {
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: [Self; 12] = [
         Self::Playlists, Self::Saved, Self::Songs, Self::Albums, Self::Artists,
         Self::Podcasts, Self::History, Self::Uploads, Self::Downloads, Self::Cached,
-        Self::Recognized,
+        Self::Recognized, Self::Archives,
     ];
 
     pub(super) fn label(self) -> &'static str {
@@ -167,12 +173,13 @@ impl LibTab {
             Self::Downloads => crate::tr!("settings-downloads"),
             Self::Cached => crate::tr!("nav-cached"),
             Self::Recognized => crate::tr!("nav-recognized"),
+            Self::Archives => "Archives",
         }
     }
 
     /// It lists what's kept here, and needs no account.
     pub(super) fn on_this_computer(self) -> bool {
-        matches!(self, Self::Downloads | Self::Cached | Self::Recognized)
+        matches!(self, Self::Downloads | Self::Cached | Self::Recognized | Self::Archives)
     }
 
     /// Whether the Library shows it, with podcasts shown and played songs kept or not.
@@ -199,7 +206,7 @@ pub use mini::{init_pill, set_hwnd as set_mini_hwnd};
 
 /// Settings › General › Window › Open on: the pages the app can start on, as saved and
 /// as listed.
-pub(super) const START_PAGES: [(&str, Page); 13] = [
+pub(super) const START_PAGES: [(&str, Page); 14] = [
     ("home", Page::Home),
     ("explore", Page::Explore),
     ("library", Page::Library(LibTab::Playlists)),
@@ -213,6 +220,7 @@ pub(super) const START_PAGES: [(&str, Page); 13] = [
     ("downloads", Page::Library(LibTab::Downloads)),
     ("cached", Page::Library(LibTab::Cached)),
     ("recognized", Page::Library(LibTab::Recognized)),
+    ("archives", Page::Library(LibTab::Archives)),
 ];
 
 fn start_page_label(page: &Page) -> String {
@@ -383,6 +391,12 @@ pub enum Action {
     RemoveDislike(String),
     /// A song's Hide song (true) or Unhide song (false).
     Hide(Track, bool),
+    /// Archive (true) or Unarchive (false) a song: hidden from catalogue, shown in Library › Archives.
+    Archive(Track, bool),
+    /// Pin forever (artist, song, album, or playlist) in Home's Pinned section above Listen again.
+    PinForever(pinned::PinnedEntry, bool),
+    /// Move a pinned forever item earlier (-1) or later (+1).
+    MovePinned(Target, isize),
     /// Hide artist (true) or Unhide artist (false), by the ids known (`hidden::artist_ids`).
     HideArtist { ids: Vec<String>, name: String, hide: bool },
     Share(Target),
@@ -1505,6 +1519,16 @@ pub struct App {
     youtube_links: bool,
     /// Home sections hidden from their ⋮ menu, by their title as shown.
     hidden_home: Vec<String>,
+    /// Live skin & theme customization overrides (Persona 4 Golden, PioneerVFD, general CRT/radius tweaks).
+    theme_custom: skin::ThemeCustom,
+    /// Steam-style Home shelf visibility and ordering.
+    home_shelves: shelves::HomeShelvesConfig,
+    /// Whether the Home Shelf Customizer panel/modal is open.
+    shelves_editor_open: bool,
+    /// Archived songs: hidden from catalogue views, kept in Library › Archives.
+    pub archived: Arc<archive::ArchivedSongs>,
+    /// User-pinned items kept permanently in a Pinned shelf above Listen again.
+    pub pinned_forever: pinned::PinnedStore,
     /// Songs and artists hidden from their menus: the queue skips their songs. Shared with
     /// the menus (`widgets::song_hidden`, `widgets::artist_hidden`).
     pub hiding: Arc<hidden::Hidden>,
@@ -1617,11 +1641,12 @@ impl App {
     /// Keep the audio thread's spectrum work tied to the one surface that shows it: now
     /// playing's visualizer. The playing row's bars are drawn without it.
     fn sync_spectrum(&mut self) {
-        let vis_active = self.visualizer || self.vis_3ds.preset.is_active();
+        let vfd_oel_active = self.active_skin() == skin::ActiveSkin::PioneerVfd && self.theme_custom.vfd_oel != skin::VfdOelMode::Off;
+        let vis_active = self.visualizer || self.vis_3ds.preset.is_active() || vfd_oel_active;
         let running = !self.window_hidden
             && !self.mini.busy()
             && self.playing()
-            && self.np_open
+            && (self.np_open || vfd_oel_active)
             && self.current().is_some()
             && vis_active
             && !self.phone_plays()
@@ -2222,6 +2247,14 @@ impl App {
             download_confirmations: Default::default(),
             youtube_links: get("youtube_links").is_some_and(|v| v == "1"),
             hidden_home: get("hidden_home_sections").and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
+            theme_custom: skin::ThemeCustom::load(get("theme_custom")),
+            home_shelves: {
+                let legacy: Vec<String> = get("hidden_home_sections").and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+                shelves::HomeShelvesConfig::load(get("home_shelves"), &legacy)
+            },
+            shelves_editor_open: false,
+            archived: Arc::new(archive::ArchivedSongs::load_array_or_obj(get("archived_songs"))),
+            pinned_forever: pinned::PinnedStore::load(get("pinned_forever")),
             hiding: Arc::new(hidden::Hidden::load(get("hidden_tracks"), get("hidden_song_titles"), get("hidden_artists"))),
             share_pending: None,
             smoke: None,
@@ -2233,6 +2266,7 @@ impl App {
         app.queue.shuffle_mode = shuffle_mode;
         app.find.hide_explicit = hide_explicit;
         app.find.hiding = Arc::clone(&app.hiding);
+        app.find.archived = Arc::new(app.archived.ids.clone());
         app.find.sorts = get("list_sorts").and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
         app.request_liked(false);
         app.load_kept_downloaded();
@@ -2716,13 +2750,23 @@ impl App {
         if self.accent_source == AccentSource::File { theme::file_theme(&self.theme_file()) } else { theme::FileTheme::default() }
     }
 
+    /// Active dedicated skin for the current preset (e.g. Persona 4 Golden or PioneerVFD).
+    pub(super) fn active_skin(&self) -> skin::ActiveSkin {
+        skin::ActiveSkin::from_theme_id(&self.theme_id)
+    }
+
     /// The accent before `accent_color` deepens it for light pages.
     fn base_accent(&self) -> Color32 {
-        match self.accent_source {
+        let base = match self.accent_source {
             AccentSource::Custom(c) => c,
             AccentSource::System => theme::system_accent().unwrap_or_else(|| self.look().accent(self.cover_accent())),
             AccentSource::File => (self.file_theme().accent).or_else(|| theme::file_accent(&self.accent_file())).unwrap_or_else(|| self.look().accent(self.cover_accent())),
             AccentSource::Theme => self.look().accent(self.cover_accent()),
+        };
+        if matches!(self.accent_source, AccentSource::Theme) {
+            self.theme_custom.effective_accent(self.active_skin(), base, self.cover_accent())
+        } else {
+            base
         }
     }
 
@@ -3376,6 +3420,9 @@ impl eframe::App for App {
         let screen = ctx.content_rect();
 
         self.sync_look();
+        if let Some(t) = self.current().cloned() {
+            self.theme_custom.note_track_change(&t.id, &t.title, now);
+        }
         self.art_blend = self.art_blend_at(now);
         if self.art_blend < 1.0 {
             // The crossfade to new art (and its accent) finishes even while paused.
@@ -3468,8 +3515,14 @@ impl eframe::App for App {
         } else {
             shell::background(self, ui, screen, now);
         }
-        // Song menus everywhere (now playing's too) offer Hide or Unhide by it.
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("hidden-tracks"), Arc::clone(&self.hiding)));
+        // Song menus everywhere (now playing's too) offer Hide/Unhide, Archive, and Pin by these.
+        let archived_snap = Arc::clone(&self.archived);
+        let pinned_keys: Arc<Vec<String>> = Arc::new(self.pinned_forever.entries.iter().map(pinned::PinnedEntry::key).collect());
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("hidden-tracks"), Arc::clone(&self.hiding));
+            d.insert_temp(egui::Id::unique("archived-tracks"), archived_snap);
+            d.insert_temp(egui::Id::unique("pinned-forever"), pinned_keys);
+        });
         // The snapshots are consumed by page widgets. Keep their allocations while the
         // page is covered, then publish the latest state as soon as it is drawn again.
         if !self.fullscreen && np < 1.0 {
@@ -3774,6 +3827,32 @@ impl eframe::App for App {
             }
         }
         theme::set_mode(&ctx, bar_light);
+        {
+            let skin = self.active_skin();
+            let over = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("skin-overlay")));
+            skin::paint_crt_overlay(&over, screen, skin, &self.theme_custom);
+            if skin == skin::ActiveSkin::Persona4 {
+                if self.theme_custom.p4_tv_frame && !self.fullscreen {
+                    let ch = if np > 0.5 {
+                        "CH 00 · NOW PLAYING".to_owned()
+                    } else {
+                        match &self.page {
+                            Page::Home => "CH 01 · HOME".to_owned(),
+                            Page::Explore | Page::NewReleases | Page::Mood(_) => "CH 02 · EXPLORE".to_owned(),
+                            Page::Library(_) => "CH 03 · LIBRARY".to_owned(),
+                            Page::Playlist(_) | Page::Album(_) => "CH 04 · LIST".to_owned(),
+                            Page::Artist(_) => "CH 05 · ARTIST".to_owned(),
+                            Page::Search(_) => "CH 06 · SEARCH".to_owned(),
+                            Page::Settings => "CH 07 · CONFIG".to_owned(),
+                            Page::Transfer => "CH 08 · SYNC".to_owned(),
+                            _ => "CH 09 · TV WORLD".to_owned(),
+                        }
+                    };
+                    skin::paint_p4_tv_frame(&over, screen, &ch, self.playing(), now, self.accent_color());
+                }
+                skin::paint_p4_day_banner(&over, screen, &self.theme_custom, self.accent_color(), now);
+            }
+        }
         self.draw_dialog(&ctx);
         recap::overlays(self, &ctx);
         self.draw_move_downloads(&ctx, frame);
@@ -4048,6 +4127,10 @@ impl App {
         storage.set_string("sidebar_collapsed", b(self.sidebar_collapsed));
         storage.set_string("youtube_links", b(self.youtube_links));
         storage.set_string("hidden_home_sections", serde_json::to_string(&self.hidden_home).unwrap_or_default());
+        storage.set_string("home_shelves", self.home_shelves.saved());
+        storage.set_string("archived_songs", self.archived.saved());
+        storage.set_string("pinned_forever", self.pinned_forever.saved());
+        storage.set_string("theme_custom", self.theme_custom.saved());
         let [songs, titles, artists] = self.hiding.saved();
         storage.set_string("hidden_tracks", songs);
         storage.set_string("hidden_song_titles", titles);

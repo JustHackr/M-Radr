@@ -14,11 +14,11 @@ dialog-add-source-title = Bu kaynak eklensin mi?
 dialog-add-source = Kaynak ekle
 # Before a theme that came by a link is downloaded. { $id }: the theme's ID in the link.
 dialog-theme-link-title = Bu tema yüklensin mi?
-dialog-theme-link-body = Aeri, tema galerisinden { $id } temasını indirip ona geçecek.
+dialog-theme-link-body = M-Radr, tema galerisinden { $id } temasını indirip ona geçecek.
 # { $name }: the installed theme's name.
 dialog-theme-link-replace = Aynı kimliğe sahip yüklü tema { $name } temasının yerini alır.
 dialog-theme-link-install = Temayı yükle
-# A link to one of the themes Aeri comes with. { $name }: its name.
+# A link to one of the themes M-Radr comes with. { $name }: its name.
 dialog-theme-switch-title = Tema değiştirilsin mi?
 dialog-theme-switch-body = Yerleşik tema { $name } temasına geçilsin mi?
 dialog-theme-switch = Değiştir
@@ -32,7 +32,7 @@ dialog-theme-updates-later = Şimdi değil
 dialog-theme-updating = Güncelleniyor…
 dialog-theme-updated = Güncellendi
 # { $name }: what the source calls itself. { $host }: the host name in its address.
-dialog-add-source-body = { $name } ({ $host }) kaynağına çaldığınız şarkıların ve sıradakilerin, Kaynaklardan indir açıksa indirdiklerinizin de başlığı ve sanatçısı gönderilir; IP adresinizi veya kullanıyorsanız vekilinizin adresini görebilir. Aeri kaynak sağlamaz veya denetlemez. Yalnızca güvendiğiniz ve kullanma hakkınız olan kaynakları ekleyin.
+dialog-add-source-body = { $name } ({ $host }) kaynağına çaldığınız şarkıların ve sıradakilerin, Kaynaklardan indir açıksa indirdiklerinizin de başlığı ve sanatçısı gönderilir; IP adresinizi veya kullanıyorsanız vekilinizin adresini görebilir. M-Radr kaynak sağlamaz veya denetlemez. Yalnızca güvendiğiniz ve kullanma hakkınız olan kaynakları ekleyin.
 dialog-name = Ad
 dialog-my-playlist = Çalma listem
 dialog-search-playlists = Çalma listelerinizde arayın
@@ -111,11 +111,11 @@ dialog-export-csv = CSV olarak kaydet…
 dialog-export-json = JSON olarak kaydet…
 dialog-export-extension = Bu biçim için .{ $extension } dosya uzantısını kullanın.
 
-dialog-move-downloads-title = ytm-rs artık Aeri
+dialog-move-downloads-title = ytm-rs artık M-Radr
 dialog-move-downloads-body = İndirdiğiniz müzikler eski klasörde. Yeni klasöre taşınsın mı?
 dialog-move-downloads-from = Eski klasör
 dialog-move-downloads-to = Yeni klasör
-dialog-move-downloads = Aeri klasörüne taşı
+dialog-move-downloads = M-Radr klasörüne taşı
 dialog-move-downloads-keep = Eski klasörü koru
 dialog-move-downloads-moving = Müzikleriniz taşınıyor…
 dialog-pair-phone-title = Telefon eşleştir

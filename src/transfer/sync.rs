@@ -541,14 +541,22 @@ impl Transfer {
         let epoch = api.epoch();
         anyhow::ensure!(self.own_link(&link, api), crate::tr!("sync-error-other-account"));
         let source = link.source();
-        let cookie = self.cookie();
-        if cookie.is_none() && source == Source::Liked {
-            return Err(anyhow::Error::new(spotify::SignedOut));
-        }
-        let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir).await?;
         let playlist = match &source {
-            Source::Playlist(id) => client.playlist(id, |_, _| {}).await?,
-            Source::Liked => client.liked(|_, _| {}).await?,
+            Source::ApplePlaylist { storefront, id } => super::apple::playlist(storefront, id).await?,
+            Source::LocalFile { path, .. } => super::apple::parse_local_file(std::path::Path::new(path))?,
+            Source::Playlist(id) => {
+                let cookie = self.cookie();
+                let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir).await?;
+                client.playlist(id, |_, _| {}).await?
+            }
+            Source::Liked => {
+                let cookie = self.cookie();
+                if cookie.is_none() {
+                    return Err(anyhow::Error::new(spotify::SignedOut));
+                }
+                let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir).await?;
+                client.liked(|_, _| {}).await?
+            }
         };
         if source != Source::Liked {
             link.name = playlist.name;

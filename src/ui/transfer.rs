@@ -15,8 +15,18 @@ use crate::transfer::spotify::{Entry, Source, Track};
 use crate::transfer::sync::{Auto, Problem, Row};
 use crate::transfer::{Account, Decision, Dest, Job, Phase, Search, Summary, Transfer, is_likes};
 
-/// Spotify's green, for its badge.
+/// Spotify green and Apple Music coral-red for provider badges.
 const SPOTIFY: Color32 = Color32::from_rgb(30, 215, 96);
+const APPLE: Color32 = Color32::from_rgb(250, 45, 72);
+
+fn provider_badge(ui: &Ui, rect: Rect, apple: bool) {
+    if apple {
+        ui.painter().rect_filled(rect, rect.width() * 0.27, APPLE);
+        icon_at(ui, rect.center(), icon::MUSIC, rect.width() * 0.56, Color32::WHITE);
+    } else {
+        badge(ui, rect);
+    }
+}
 
 /// What's being set up on the start screen (kept while browsing elsewhere).
 #[derive(Default)]
@@ -67,6 +77,8 @@ pub struct Setup {
     /// Expandable "Paste sp_dc cookie" input in the Spotify account section.
     cookie_import_open: bool,
     cookie_input: String,
+    /// Local playlist file import picked on its own thread.
+    file_pick: std::sync::Arc<std::sync::Mutex<Option<Option<Entry>>>>,
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -219,10 +231,13 @@ fn setup(app: &mut App, ui: &mut Ui) {
         let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
         badge(ui, r);
         ui.add_space(6.0);
-        ui.label(RichText::new(crate::tr!("transfer-title")).font(theme::bold(30.0)).color(theme::text()));
+        let (r2, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+        provider_badge(ui, r2, true);
+        ui.add_space(8.0);
+        ui.label(RichText::new("Playlist Sync & Transfer").font(theme::bold(30.0)).color(theme::text()));
     });
     ui.add_space(4.0);
-    dim(ui, crate::tr!("transfer-intro"));
+    dim(ui, "Sync or transfer playlists from Spotify or Apple Music (URLs or exported XML / M3U / CSV) into YouTube Music.");
     ui.add_space(18.0);
 
     if !app.logged_in {
@@ -341,7 +356,7 @@ fn setup(app: &mut App, ui: &mut Ui) {
                 let edit = ui.put(
                     inner,
                     egui::TextEdit::singleline(&mut app.xfer.link)
-                        .hint_text(RichText::new("https://open.spotify.com/playlist/…").color(theme::text_faint()))
+                        .hint_text(RichText::new("https://open.spotify.com/playlist/… or https://music.apple.com/…").color(theme::text_faint()))
                         .font(theme::regular(14.0))
                         .frame(egui::Frame::NONE)
                         .align(egui::Align2::LEFT_CENTER)
@@ -349,6 +364,43 @@ fn setup(app: &mut App, ui: &mut Ui) {
                 );
                 if edit.changed() {
                     app.xfer.picked.clear();
+                }
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if pill(ui, "Import Apple Music XML / M3U / CSV", Some(icon::UPLOAD), false).clicked() {
+                        let slot = app.xfer.file_pick.clone();
+                        let ctx = ui.ctx().clone();
+                        std::thread::spawn(move || {
+                            let picked = super::picking(|| {
+                                rfd::FileDialog::new()
+                                    .set_title("Import Playlist File (Apple Music XML, M3U, CSV)")
+                                    .add_filter("Playlists", &["xml", "m3u", "m3u8", "csv"])
+                                    .pick_file()
+                            });
+                            let entry = picked.and_then(|p| {
+                                let path_str = p.to_string_lossy().into_owned();
+                                let pl = crate::transfer::apple::parse_local_file(&p).ok()?;
+                                Some(Entry {
+                                    source: Source::LocalFile { path: path_str, name: pl.name.clone() },
+                                    name: pl.name,
+                                    owner: "Local File".to_owned(),
+                                    count: Some(pl.tracks.len()),
+                                    art: None,
+                                })
+                            });
+                            *slot.lock().unwrap() = Some(entry);
+                            ctx.request_repaint();
+                        });
+                    }
+                });
+                if let Some(picked_opt) = app.xfer.file_pick.lock().unwrap().take()
+                    && let Some(entry) = picked_opt
+                {
+                    let label_name = entry.name.clone();
+                    app.xfer.picked.clear();
+                    app.xfer.picked.push(entry.source.clone());
+                    *xfer.lookup.lock().unwrap() = Some((entry.name.clone(), Some(Ok(entry))));
+                    app.xfer.link = label_name;
                 }
                 match &link_entry {
                     Some((_, None)) => {
@@ -512,7 +564,7 @@ fn synced(app: &mut App, ui: &mut Ui) {
                 ui.painter().rect_filled(rect.expand2(vec2(6.0, 0.0)), theme::corner(12.0), theme::glass(0.035));
             }
             let img = Rect::from_min_size(pos2(rect.left() + 2.0, rect.center().y - 22.0), vec2(44.0, 44.0));
-            if link.key == Source::Liked.key() {
+            if link.key == Source::Liked.key().as_str() {
                 ui.painter().rect_filled(img, theme::corner(8.0), Color32::from_rgb(80, 56, 200));
                 widgets::heart(ui, img.center(), 20.0, 1.0, Color32::WHITE, Color32::WHITE);
             } else {
@@ -654,13 +706,19 @@ fn link_menu(ui: &mut Ui, link: &Row, own: bool, here: bool) -> Option<LinkAct> 
 /// playlist's sync menu. Review goes to the transfer page, where the review is.
 pub(super) fn synced_tag(xfer: &std::sync::Arc<Transfer>, backend: &crate::backend::Backend, ui: &mut Ui, link: &Row, acts: &mut Vec<Action>) {
     let busy = xfer.checking().as_deref() == Some(link.key.as_str());
-    let label = if busy { crate::tr!("sync-checking") } else { crate::tr!("sync-tag") };
+    let label = if busy {
+        crate::tr!("sync-checking")
+    } else if Source::is_apple_key(&link.key) {
+        "Synced with Apple Music"
+    } else {
+        crate::tr!("sync-tag")
+    };
     let g = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(11.5), theme::text_dim());
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 36.0, 22.0), Sense::click());
-    let resp = named(resp, crate::tr!("sync-tag")).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
     ui.painter().rect_filled(rect, 11.0, theme::glass(0.08 + 0.06 * h));
-    badge(ui, Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), vec2(12.0, 12.0)));
+    provider_badge(ui, Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), vec2(12.0, 12.0)), Source::is_apple_key(&link.key));
     ui.painter().galley(pos2(rect.left() + 26.0, rect.center().y - g.size().y / 2.0), g, theme::text_dim());
     let mut act = None;
     widgets::menu_popup(&resp).show(|ui| act = link_menu(ui, link, true, true));
@@ -1880,8 +1938,8 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
         badge(ui, b);
         let x = b.right() + 16.0;
         let tw = rect.right() - x - 120.0;
-        ui.painter().text(pos2(x, rect.center().y - 10.0), Align2::LEFT_CENTER, crate::tr!("transfer-title"), theme::semibold(14.5), theme::text());
-        let intro = crate::tr!("transfer-intro");
+        ui.painter().text(pos2(x, rect.center().y - 10.0), Align2::LEFT_CENTER, "Playlist Sync (Spotify & Apple Music)", theme::semibold(14.5), theme::text());
+        let intro = "Import and auto-sync playlists from Spotify or Apple Music.";
         let g = widgets::galley_wrapped(ui, intro, theme::regular(12.5), theme::text_dim(), tw, 2);
         let pos = pos2(x, rect.center().y + 2.0);
         widgets::galley_tipped(ui, pos, g, theme::text_dim(), intro);

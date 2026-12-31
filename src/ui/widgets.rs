@@ -677,6 +677,18 @@ pub fn icon_at(ui: &Ui, center: Pos2, glyph: char, size: f32, color: Color32) {
         super::vector::lucide(ui, super::vector::MIC_VOCAL_OFF, center, size, color);
         return;
     }
+    if glyph == theme::icon::ARCHIVE {
+        super::vector::lucide(ui, super::vector::ARCHIVE, center, size, color);
+        return;
+    }
+    if glyph == theme::icon::PALETTE {
+        super::vector::lucide(ui, super::vector::PALETTE, center, size, color);
+        return;
+    }
+    if glyph == theme::icon::SLIDERS {
+        super::vector::lucide(ui, super::vector::SLIDERS_HORIZONTAL, center, size, color);
+        return;
+    }
     // The same sharp heart a liked song shows, not the font's: menus show both (#505).
     if glyph == theme::icon::HEART {
         heart(ui, center, size, 0.0, color, color);
@@ -1779,6 +1791,22 @@ pub fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, pin: Option<Side>,
                     acts.push(Action::HideInSidebar(id.clone(), !hidden));
                 }
             }
+            let pinned_home = is_pinned_forever(ui.ctx(), t);
+            if menu_action(
+                ui,
+                Some(if pinned_home { icon::PIN_OFF } else { icon::PIN }),
+                if pinned_home { "Unpin from Home" } else { "Pin forever to Home" },
+            ) {
+                acts.push(Action::PinForever(super::pinned::PinnedEntry::from_card(c), !pinned_home));
+            }
+            if pinned_home {
+                if menu_action(ui, Some(icon::CHEVRON_LEFT), "Move pin left") {
+                    acts.push(Action::MovePinned(t.clone(), -1));
+                }
+                if menu_action(ui, Some(icon::CHEVRON_RIGHT), "Move pin right") {
+                    acts.push(Action::MovePinned(t.clone(), 1));
+                }
+            }
             if super::actions::shareable(t) {
                 menu_divider(ui);
                 if menu_action(ui, None, crate::tr!("ui-copy-link")) {
@@ -2108,6 +2136,17 @@ fn hidden(ctx: &egui::Context) -> Option<std::sync::Arc<super::hidden::Hidden>> 
     ctx.data(|d| d.get_temp(egui::Id::unique("hidden-tracks")))
 }
 
+pub fn song_archived(ctx: &egui::Context, id: &str) -> bool {
+    ctx.data(|d| d.get_temp::<std::sync::Arc<super::archive::ArchivedSongs>>(egui::Id::unique("archived-tracks")))
+        .is_some_and(|a| a.contains(id))
+}
+
+pub fn is_pinned_forever(ctx: &egui::Context, target: &Target) -> bool {
+    let key = crate::ytm::target_key(target);
+    ctx.data(|d| d.get_temp::<std::sync::Arc<Vec<String>>>(egui::Id::unique("pinned-forever")))
+        .is_some_and(|p| p.iter().any(|k| k == &key))
+}
+
 /// The name of the playlist Ctrl+click on a song's Add to playlist adds to, for its menus.
 pub(super) fn set_quick_add(ctx: &egui::Context, playlist: Option<String>) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("quick-add"), playlist));
@@ -2148,6 +2187,19 @@ pub fn song_actions(ui: &mut Ui, t: &Track, album: Option<&str>, liked: bool, re
     let hidden = song_hidden(ui.ctx(), &t.id);
     if menu_action(ui, Some(if hidden { icon::LIST_PLUS } else { icon::LIST_MINUS }), if hidden { crate::tr!("ui-unhide-song") } else { crate::tr!("ui-hide-song") }) {
         acts.push(Action::Hide(t.clone(), !hidden));
+    }
+    let archived = song_archived(ui.ctx(), &t.id);
+    if menu_action(ui, Some(icon::ARCHIVE), if archived { "Restore from Archives" } else { "Archive song" }) {
+        acts.push(Action::Archive(t.clone(), !archived));
+    }
+    let pinned_target = Target::Song(t.clone());
+    let pinned_home = is_pinned_forever(ui.ctx(), &pinned_target);
+    if menu_action(
+        ui,
+        Some(if pinned_home { icon::PIN_OFF } else { icon::PIN }),
+        if pinned_home { "Unpin song from Home" } else { "Pin song forever to Home" },
+    ) {
+        acts.push(Action::PinForever(super::pinned::PinnedEntry::from_track(t), !pinned_home));
     }
     // The artist Go to artist opens, or the one the song is hidden by.
     let artists = || t.artists.iter().filter_map(|a| Some((a.id.as_deref()?, a.name.as_str())));

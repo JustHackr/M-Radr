@@ -495,8 +495,8 @@ settings-stream-deck = Stream Deck
 settings-stream-deck-desc = 이 컴퓨터의 Stream Deck 플러그인으로 재생을 제어할 수 있습니다.
 settings-stream-deck-playlists = 재생목록 관리
 settings-stream-deck-playlists-desc = Stream Deck 플러그인이나 다른 컨트롤러가 재생목록을 조회하고 곡을 추가할 수 있도록 허용합니다.
-settings-link-phone = 휴대전화의 Aeri
-settings-link = Aeri Link
+settings-link-phone = 휴대전화의 M-Radr
+settings-link = M-Radr Link
 settings-link-desc = 이 컴퓨터나 페어링한 휴대전화에서 재생하고, 홈 네트워크에서 서로 제어하며 동기화를 유지합니다.
 settings-link-pair = 휴대전화 페어링
 settings-link-pair-desc = 휴대전화에 입력할 코드를 받습니다. 두 기기가 같은 네트워크에 있어야 합니다.
@@ -551,8 +551,8 @@ settings-lastfm-allow = 브라우저에서 열린 Last.fm 페이지에서 Aeri�
 # After "Last.fm: ", when signing in wasn't allowed on that page in time.
 settings-lastfm-not-allowed = 시간 내에 Last.fm 권한이 허용되지 않았습니다
 settings-lastfm-desc = 연주하는 내용을 Last.fm 프로필로 스크롤하세요.
-# When this copy of Aeri was built without a Last.fm API key, as builds from source are.
-settings-lastfm-unavailable = 이 Aeri 빌드에서는 Last.fm을 사용할 수 없습니다.
+# When this copy of M-Radr was built without a Last.fm API key, as builds from source are.
+settings-lastfm-unavailable = 이 M-Radr 빌드에서는 Last.fm을 사용할 수 없습니다.
 # A notice when Last.fm no longer accepts the saved sign-in, for example after an update.
 settings-lastfm-signed-out = Last.fm에서 로그아웃되었습니다. 스크로블을 계속하려면 설정에서 다시 연결하세요.
 settings-disconnect = 연결 끊기
@@ -761,7 +761,7 @@ settings-audio-cache-limit = 재생한 곡용 공간
 # How much the songs kept on disk take up, of the most they may. { $used } and { $limit } are sizes, such as 312 MB and 2 GB.
 settings-audio-cache-used = { $limit } 중 { $used } 사용
 settings-history = 재생 기록 유지
-settings-history-desc = 감상 통계를 위해 재생한 곡과 들은 분량을 기록합니다. Aeri Link로 휴대폰과 공유하지 않는 한 이 컴퓨터에만 저장됩니다. 끄면 새 기록이 남지 않습니다.
+settings-history-desc = 감상 통계를 위해 재생한 곡과 들은 분량을 기록합니다. M-Radr Link로 휴대폰과 공유하지 않는 한 이 컴퓨터에만 저장됩니다. 끄면 새 기록이 남지 않습니다.
 settings-history-data = 재생 기록
 settings-clear-history = 기록 지우기
 settings-export-history = 기록 내보내기

@@ -794,12 +794,23 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
 
 pub(super) fn visualizer_menu_body(app: &mut App, ui: &mut Ui) {
     use super::visualizer_3ds::{PaletteMode, VisualizerPreset};
-    widgets::menu_body(ui, 290.0);
-    ui.label(egui::RichText::new("Visualizer Preset").font(theme::semibold(12.5)).color(theme::text_dim()));
+    widgets::menu_body(ui, 300.0);
+    ui.label(egui::RichText::new("3DS & Retro").font(theme::semibold(12.5)).color(theme::text_dim()));
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
         for preset in VisualizerPreset::MAIN {
+            if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
+                app.vis_3ds.preset = preset;
+            }
+        }
+    });
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new("Studio & Classic").font(theme::semibold(12.5)).color(theme::text_dim()));
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for preset in VisualizerPreset::MODERN {
             if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
                 app.vis_3ds.preset = preset;
             }
@@ -995,8 +1006,10 @@ fn classic_header(app: &mut App, ui: &mut Ui, header: Rect, heard: &crate::model
         ui.add_space(super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 0.0));
         let menu_right = ui.cursor().right();
         options_menu(app, ui, heard, lyrics_menu, false);
-        // Just the ⋯ menu until the pointer comes near it; then Lyrics, Up next and full
-        // screen slide out to its left, and stay while one of them has keyboard focus.
+        ui.add_space(6.0);
+        theme_menu_button(app, ui, false);
+        // Just the ⋯ & Theme buttons until the pointer comes near them; then Lyrics, Up next and full
+        // screen slide out to the left, and stay while one of them has keyboard focus.
         // Their full width and whether one has focus, from the last frame they showed.
         let id = egui::Id::unique("np-header-extras-state");
         let (full_w, focused, open) = ui.ctx().data(|d| d.get_temp::<(f32, bool, bool)>(id)).unwrap_or((220.0, false, false));
@@ -1042,16 +1055,20 @@ fn notch_header(app: &mut App, ui: &mut Ui, heard: &crate::model::Track, lyrics_
     // first and then it closes up. Nothing shows half cut off by its edge.
     let t = theme::anim_bool(ui.ctx(), "np-notch-extras", want || shown > 0.0, 0.16);
     let shown = theme::anim_bool(ui.ctx(), "np-notch-extras-shown", want && t >= 1.0, 0.12);
-    // The ⋯ button, a gap, and as much room as the notch has made for them.
+    // The Theme + ⋯ buttons, a gap, and as much room as the notch has made for them.
     const GAP: f32 = 6.0;
+    let base_w = 2.0 * NOTCH_BUTTON.x + 4.0;
     let shown_w = if t > 0.0 { GAP + full_w * t } else { 0.0 };
-    let Some(mut n) = notch_ui(ui, Side::End, NOTCH_BUTTON.x + shown_w) else { return Rect::NOTHING };
+    let Some(mut n) = notch_ui(ui, Side::End, base_w + shown_w) else { return Rect::NOTHING };
     let slot = n.max_rect();
     // Its actions (like, download, share…) are for what's heard: a song version standing
     // in for the music video.
     let open = options_menu(app, &mut n, heard, lyrics_menu, true);
-    // Around the ⋯ button and all of them, out or not, and a little below the notch.
-    let near = Rect::from_min_max(pos2(slot.right() - NOTCH_BUTTON.x - GAP - full_w - 16.0, slot.top() - 3.0), pos2(slot.right() + 4.0, slot.bottom() + 24.0));
+    n.add_space(4.0);
+    let theme_open = theme_menu_button(app, &mut n, true);
+    let open = open || theme_open;
+    // Around the buttons and all of them, out or not, and a little below the notch.
+    let near = Rect::from_min_max(pos2(slot.right() - base_w - GAP - full_w - 16.0, slot.top() - 3.0), pos2(slot.right() + 4.0, slot.bottom() + 24.0));
     let (full_w, focused) = if t > 0.0 {
         n.add_space(GAP);
         header_extras(app, &mut n, full_w, t, shown, true, no_lyrics, video_mode, title_badge, switch_at)
@@ -2293,6 +2310,9 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
         } else {
             ui.painter().rect_stroke(art, cr, egui::Stroke::new(cs.outline[0], theme::with_alpha(Color32::WHITE, cs.outline[1])), egui::StrokeKind::Inside);
         }
+    }
+    if !round && app.active_skin() == super::skin::ActiveSkin::Persona4 && app.theme_custom.p4_arcana_frame {
+        super::skin::paint_p4_arcana_card(ui.painter(), art, &track.id, app.accent_color());
     }
     // Below the header, whose buttons a tall cover would otherwise sit on top of; a disc only
     // answers on the disc, not in the corners of its square.
@@ -3567,6 +3587,44 @@ pub(super) fn sync_label(k: SyncKind) -> &'static str {
         SyncKind::Line => crate::tr!("player-sync-line"),
         SyncKind::Unsynced => crate::tr!("player-sync-none"),
     }
+}
+
+/// Quick Theme & 1:1 Skin Customizer button in the top-right header when in Player Mode.
+fn theme_menu_button(app: &mut App, ui: &mut Ui, compact: bool) -> bool {
+    let size = if compact { super::titlebar::NOTCH_BUTTON } else { vec2(34.0, 34.0) };
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let resp = named(resp, "Themes & Skin").on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Themes & Skin Customizer");
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.12);
+    if compact {
+        super::titlebar::notch_highlight(ui, rect, h, resp.is_pointer_button_down_on() || open);
+        widgets::focus_ring(ui, &resp, rect, super::titlebar::button_radius());
+    } else {
+        ui.painter().circle_filled(rect.center(), 17.0, theme::glass(0.09 + 0.07 * h));
+    }
+    let glyph_col = theme::with_alpha(Color32::WHITE, 0.78 + 0.22 * h);
+    widgets::icon_at(ui, rect.center(), icon::PALETTE, if compact { 15.0 } else { 17.0 }, glyph_col);
+    widgets::menu_popup(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        widgets::menu_body(ui, 320.0);
+        egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
+            ui.label(egui::RichText::new("Themes & Skin Studio").font(theme::bold(14.0)).color(theme::text()));
+            ui.add_space(8.0);
+            super::pages::theme_customizer_body(app, ui);
+            ui.add_space(8.0);
+            menu_divider(ui);
+            ui.add_space(4.0);
+            if widgets::pill(ui, "Open Full Theme Studio", Some(icon::SETTINGS), false).clicked() {
+                app.settings_tab = super::pages::SettingsTab::Themes;
+                app.settings_page = true;
+                app.np_open = false;
+                if app.fullscreen {
+                    app.set_fullscreen(ui.ctx(), false);
+                }
+                ui.close();
+            }
+        });
+    });
+    open
 }
 
 /// Now playing's one options button, right of the chips: the song's actions, and with
