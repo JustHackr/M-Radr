@@ -47,9 +47,9 @@ cat > _archpkg/PKGBUILD <<'PKGBUILD'
 pkgname=ytm-rs
 pkgver=0.0.0
 pkgrel=1
-pkgdesc='Aeri, a native YouTube Music client'
+pkgdesc='M-Radr, a native YouTube Music client (fork of Aeri)'
 arch=('x86_64')
-url='https://github.com/grapedjuice/aeri'
+url='https://github.com/JustHackr/M-Radr'
 license=('GPL-3.0-only' 'Apache-2.0')
 # The libraries it links. The window's libraries are loaded at run time: GTK brings
 # Wayland's, EGL and most of X11's, but not libxkbcommon-x11, without which the app
@@ -88,7 +88,7 @@ chown -R builder:builder _archpkg
 runuser -u builder -- bash -c \
   'cd /src/_archpkg && makepkg --force --noconfirm --nodeps'
 
-pkg="aeri-$file_version-1-x86_64.pkg.tar.zst"
+pkg="m-radr-$file_version-1-x86_64.pkg.tar.zst"
 built="ytm-rs-${epoch:+$epoch:}$pkg_version-1-x86_64.pkg.tar.zst"
 cp "_archpkg/$built" "out/$pkg"
 ls -lh "out/$pkg"

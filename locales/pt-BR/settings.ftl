@@ -374,7 +374,6 @@ settings-accent-coloured-controls-desc = O botão play e o controle de volume na
 settings-always-show-seek-knob = Sempre mostrar o botão de seek
 settings-always-show-seek-knob-desc = O botão na linha de progresso fica visível, não só ao apontar, em temas que o têm.
 settings-waveform-seek-bar = Barra de progresso com forma de onda
-settings-waveform-seek-bar-desc = Mostra o volume ao longo da música sobre a linha de progresso em Tocando agora e em outros lugares ao passar o mouse na linha. Aparece assim que a música é baixada.
 settings-quality-badge = Qualidade ao lado do nome da música
 settings-quality-badge-desc = Mostra o selo de qualidade de áudio ao lado do título da música em vez do cabeçalho de Tocando agora.
 settings-centered-search-bar = Barra de pesquisa centralizada

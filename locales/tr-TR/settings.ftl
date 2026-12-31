@@ -373,7 +373,6 @@ settings-accent-coloured-controls-desc = İlerleme çizgisi gibi vurgu renginde 
 settings-always-show-seek-knob = Her zaman arama düğmesini göster
 settings-always-show-seek-knob-desc = İlerleme çizgisi üzerindeki düğme, yalnızca ona işaret ettiğinizde değil, bu çizgiye sahip temalarda da yukarıda kalıyor.
 settings-waveform-seek-bar = Dalga formu ilerleme çubuğu
-settings-waveform-seek-bar-desc = Şimdi çalıyor ekranındaki ilerleme çizgisinin üzerinde ve diğer yerlerde çizginin üzerine geldiğinizde şarkının ne kadar yüksek sesli olduğunu görün. Şarkı indirildikten sonra görünür.
 settings-quality-badge = Şarkı adının yanında kalite
 settings-quality-badge-desc = Ses kalitesi rozetini Şimdi oynatılıyor üstbilgisi yerine şarkı adının yanında göster.
 settings-centered-search-bar = Ortalanmış arama çubuğu

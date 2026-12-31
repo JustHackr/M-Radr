@@ -6,11 +6,11 @@
 #
 # Run it from the extracted download, or straight from the web, which fetches the
 # latest release first:
-#   curl -fsSL https://raw.githubusercontent.com/grapedjuice/aeri/main/linux/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/JustHackr/M-Radr/main/linux/install.sh | sh
 # `install.sh --uninstall` removes it again.
 set -e
 
-repo=grapedjuice/aeri
+repo=JustHackr/M-Radr
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 lib=$HOME/.local/lib/ytm-rs
 bin=$HOME/.local/bin
@@ -29,7 +29,7 @@ if [ "$1" = "--uninstall" ]; then
     rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/ytm-rs.desktop"
     [ -L "$bin/ytm-rs" ] && rm -f "$bin/ytm-rs"
     refresh
-    echo "Aeri is uninstalled. Settings are still in $data/ytm-rs, and sign-ins in your keyring."
+    echo "M-Radr is uninstalled. Settings are still in $data/ytm-rs, and sign-ins in your keyring."
     exit 0
 fi
 
@@ -41,7 +41,7 @@ if [ ! -f "$here/ytm-rs" ]; then
     trap 'rm -rf "$tmp"' EXIT
     release=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest") || true
     # Releases from before the app was renamed only have it as ytm-rs.
-    for name in aeri ytm-rs; do
+    for name in m-radr aeri ytm-rs; do
         url=$(printf '%s\n' "$release" | grep -o "https://[^\"]*/$name-[0-9][^\"/]*-linux-$arch\.tar\.gz" | head -n 1)
         [ -z "$url" ] || break
     done
@@ -123,5 +123,5 @@ if [ -n "$missing" ]; then
 fi
 
 # By the name its menu entry has: a release from before the rename has another.
-echo "Aeri is installed. Open $(sed -n 's/^Name=//p' "$desktop" | head -n 1) from your app menu, or run ytm-rs."
+echo "M-Radr is installed. Open $(sed -n 's/^Name=//p' "$desktop" | head -n 1) from your app menu, or run ytm-rs."
 echo "To uninstall: $lib/install.sh --uninstall"

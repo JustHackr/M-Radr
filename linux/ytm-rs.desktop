@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Aeri
+Name=M-Radr
 GenericName=Music Player
-Comment=Native YouTube Music client
+Comment=Native YouTube Music client (fork of Aeri)
 Exec=ytm-rs %u
 Icon=ytm-rs
 Terminal=false

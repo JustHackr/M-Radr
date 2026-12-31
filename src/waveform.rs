@@ -32,6 +32,7 @@ impl Waveform {
     }
 
     /// Whether it was made for a cut of this length (in seconds), and not for another one.
+    #[allow(dead_code)]
     pub fn fits(&self, secs: f32) -> bool {
         (self.secs - secs).abs() <= 3.0
     }

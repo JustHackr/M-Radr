@@ -1,10 +1,10 @@
 [package]
 name = "ytm-rs"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2024"
 license = "GPL-3.0-only"
-repository = "https://github.com/grapedjuice/aeri"
-description = "Native YouTube Music client"
+repository = "https://github.com/JustHackr/M-Radr"
+description = "M-Radr — Native YouTube Music client (fork of Aeri) with Playlist Mix mode & Nintendo 3DS Sound visualizers"
 
 [dependencies]
 anyhow = "1.0.104"
@@ -97,6 +97,7 @@ plist = "1.10.4"
 
 # Recognize song (recognize/): Shazam's signature, and its request's IDs.
 realfft = "3.5"
+rustfft = "6"
 crc32fast = "1.5.2"
 uuid = { version = "1.27", features = ["v4"] }
 

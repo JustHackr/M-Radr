@@ -374,7 +374,6 @@ settings-accent-coloured-controls-desc = 再生ボタンと音量スライダー
 settings-always-show-seek-knob = シークバーのつまみを常に表示
 settings-always-show-seek-knob-desc = シークバーにつまみがあるテーマで、ポインターを合わせていなくてもつまみを表示します。
 settings-waveform-seek-bar = 波形シークバー
-settings-waveform-seek-bar-desc = 再生中の進行ラインの上に、曲全体の音量の変化を表示します。他の場所ではラインにカーソルを合わせたときに表示されます。曲のダウンロードが終わると表示されます。
 settings-quality-badge = 曲名の横に音質を表示
 settings-quality-badge-desc = 再生中画面のヘッダーではなく、曲名の横に音質バッジを表示します。
 settings-centered-search-bar = 検索バーを中央に配置

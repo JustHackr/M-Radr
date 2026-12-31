@@ -150,15 +150,15 @@ jobs:
           $out = "installer\Output\portable${{ matrix.suffix }}"
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item "${{ matrix.bin }}\ytm-rs.exe", installer\portable.txt, README.md, LICENSE $out
-          & "$env:SystemRoot\System32\tar.exe" -a -c -f "installer\Output\aeri-portable-$env:VERSION${{ matrix.suffix }}.zip" -C $out ytm-rs.exe portable.txt README.md LICENSE
+          & "$env:SystemRoot\System32\tar.exe" -a -c -f "installer\Output\m-radr-portable-$env:VERSION${{ matrix.suffix }}.zip" -C $out ytm-rs.exe portable.txt README.md LICENSE
           if ($LASTEXITCODE) { exit 1 }
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: windows-${{ matrix.name }}
           path: |
-            installer/Output/aeri-setup-${{ env.VERSION }}${{ matrix.suffix }}.exe
-            installer/Output/aeri-portable-${{ env.VERSION }}${{ matrix.suffix }}.zip
+            installer/Output/m-radr-setup-${{ env.VERSION }}${{ matrix.suffix }}.exe
+            installer/Output/m-radr-portable-${{ env.VERSION }}${{ matrix.suffix }}.zip
           if-no-files-found: error
 
   linux:
@@ -208,13 +208,13 @@ jobs:
       # have the license of the OpenSSL built into the binary.
       - name: Build tarballs
         run: |
-          dir="aeri-$VERSION-linux-x86_64"
+          dir="m-radr-$VERSION-linux-x86_64"
           mkdir -p "out/$dir"
           cp target/release/ytm-rs linux/install.sh linux/ytm-rs.desktop README.md LICENSE linux/LICENSE-openssl.txt "out/$dir/"
           cp assets/icon/icon.png "out/$dir/ytm-rs.png"
           chmod 755 "out/$dir/ytm-rs" "out/$dir/install.sh"
           tar -czf "out/$dir.tar.gz" -C out "$dir"
-          dir="aeri-portable-$VERSION-linux-x86_64"
+          dir="m-radr-portable-$VERSION-linux-x86_64"
           mkdir -p "out/$dir"
           cp target/release/ytm-rs linux/portable.txt README.md LICENSE linux/LICENSE-openssl.txt "out/$dir/"
           chmod 755 "out/$dir/ytm-rs"
@@ -260,17 +260,17 @@ jobs:
             sh -c 'dnf install -yq rpm-build && sh linux/rpm.sh target/release/ytm-rs "$0" rpm-out' "$VERSION"
           docker run --rm -v "$PWD/rpm-out:/out:ro" fedora:latest \
             sh -c 'dnf install -yq /out/*.rpm && libs=$(ldd /usr/lib/ytm-rs/ytm-rs) && ! echo "$libs" | grep "not found"'
-          cp rpm-out/aeri-*.x86_64.rpm out/
+          cp rpm-out/m-radr-*.x86_64.rpm out/
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: linux
           path: |
-            out/aeri-${{ env.VERSION }}-linux-x86_64.tar.gz
-            out/aeri-portable-${{ env.VERSION }}-linux-x86_64.tar.gz
-            out/aeri_*_amd64.deb
-            out/aeri-*.x86_64.rpm
-            out/aeri-${{ env.VERSION }}-linux-x86_64.AppImage
+            out/m-radr-${{ env.VERSION }}-linux-x86_64.tar.gz
+            out/m-radr-portable-${{ env.VERSION }}-linux-x86_64.tar.gz
+            out/m-radr_*_amd64.deb
+            out/m-radr-*.x86_64.rpm
+            out/m-radr-${{ env.VERSION }}-linux-x86_64.AppImage
           if-no-files-found: error
 
   # Built on archlinux:latest, which moves under it: if this fails, the release and the
@@ -308,7 +308,7 @@ jobs:
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: arch
-          path: out/aeri-*-x86_64.pkg.tar.zst
+          path: out/m-radr-*-x86_64.pkg.tar.zst
           if-no-files-found: error
           compression-level: 0
 
@@ -372,7 +372,7 @@ jobs:
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: linux-arm64
-          path: out/aeri-${{ env.VERSION }}-linux-aarch64.AppImage
+          path: out/m-radr-${{ env.VERSION }}-linux-aarch64.AppImage
           if-no-files-found: error
 
   # One job per architecture, side by side, as on Windows. Both run on the Apple
@@ -423,17 +423,17 @@ jobs:
         run: |
           bin="target/$ARCH-apple-darwin/release/ytm-rs"
           stage="out/dmg-$ARCH"
-          dmg="out/aeri-setup-$VERSION-macos-$ARCH.dmg"
+          dmg="out/m-radr-setup-$VERSION-macos-$ARCH.dmg"
           mkdir -p "$stage"
           sh macos/bundle.sh "$bin" "$VERSION" "$stage"
           ln -s /Applications "$stage/Applications"
           # hdiutil on the hosted runners sometimes fails with "Resource busy"; retry.
           for try in 1 2 3; do
-            hdiutil create -volname "Aeri" -srcfolder "$stage" -ov -format UDZO "$dmg" && break
+            hdiutil create -volname "M-Radr" -srcfolder "$stage" -ov -format UDZO "$dmg" && break
             sleep 10
           done
           [ -f "$dmg" ]
-          dir="aeri-portable-$VERSION-macos-$ARCH"
+          dir="m-radr-portable-$VERSION-macos-$ARCH"
           mkdir -p "out/$dir"
           sh macos/bundle.sh "$bin" "$VERSION" "out/$dir" portable
           cp README.md LICENSE "out/$dir/"
@@ -443,8 +443,8 @@ jobs:
         with:
           name: macos-${{ matrix.arch }}
           path: |
-            out/aeri-setup-${{ env.VERSION }}-macos-${{ matrix.arch }}.dmg
-            out/aeri-portable-${{ env.VERSION }}-macos-${{ matrix.arch }}.zip
+            out/m-radr-setup-${{ env.VERSION }}-macos-${{ matrix.arch }}.dmg
+            out/m-radr-portable-${{ env.VERSION }}-macos-${{ matrix.arch }}.zip
           if-no-files-found: error
 
   # Waits for the Arch and ARM64 AppImage builds, but goes ahead without them if they failed.
@@ -485,7 +485,7 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" files/* --clobber
             gh release edit "$GITHUB_REF_NAME" --draft=false --latest="$([ -n "$HOLD_LATEST" ] && echo false || echo true)"
           else
-            gh release create "$GITHUB_REF_NAME" files/* --draft --title "Aeri ${GITHUB_REF_NAME#v}" --notes ""
+            gh release create "$GITHUB_REF_NAME" files/* --title "M-Radr ${GITHUB_REF_NAME#v}" --generate-notes
           fi
 
   nightly:
@@ -536,7 +536,7 @@ jobs:
             fi
           } > notes.md
           cat notes.md
-          gh release create "$tag" files/* --draft --prerelease --target "$GITHUB_SHA" --title "Aeri $VERSION" --notes-file notes.md
+          gh release create "$tag" files/* --draft --prerelease --target "$GITHUB_SHA" --title "M-Radr $VERSION" --notes-file notes.md
           gh release edit "$tag" --draft=false --prerelease
 
       # The newest few nightlies are plenty; delete the rest, tags too.

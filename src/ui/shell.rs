@@ -730,7 +730,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         ui.add_space(8.0);
         let logo = app.look().app.top_bar.clone();
         let text_r = if logo.logo_text.is_empty() {
-            ui.label(egui::RichText::new("Aeri").font(theme::bold(22.0)).color(theme::text())).rect
+            ui.label(egui::RichText::new("M-Radr").font(theme::bold(22.0)).color(theme::text())).rect
         } else {
             logo_name(ui, &logo, app.accent_color())
         };
@@ -1074,7 +1074,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             icon_at(ui, pos2(rect.left() + icon_x, rect.center().y), icon::SPARKLES, 18.0, theme::text());
             if a > 0.0 {
                 ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 17.0), Align2::LEFT_CENTER, title, theme::semibold(13.5), theme::with_alpha(theme::text(), a));
-                ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 35.0), Align2::LEFT_CENTER, format!("Aeri {v}"), theme::regular(12.0), theme::with_alpha(theme::text(), 0.75 * a));
+                ui.painter().text(pos2(rect.left() + 46.0, rect.top() + 35.0), Align2::LEFT_CENTER, format!("M-Radr {v}"), theme::regular(12.0), theme::with_alpha(theme::text(), 0.75 * a));
             }
             let mut dismiss = false;
             if a > 0.5 && widgets::pointer_on(&resp) {
@@ -2666,8 +2666,9 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     let pill_w = track.as_ref().and_then(|t| super::nowplaying::quality_badge_width(app, ui, t)).map_or(0.0, |w| w + 6.0);
     let (plain_text, album_text) = (plain_text + pill_w, album_text + pill_w);
     let right_button_step = 40.0;
-    let speed_w = if app.tempo_on { right_button_step } else { 0.0 };
-    // The right-hand buttons left with `fold` of them folded away (see `song_left_fold`), speed too.
+    let vis_in_bar = app.np_open && app.shown_video().is_none();
+    let speed_w = if app.tempo_on { right_button_step } else { 0.0 } + if vis_in_bar { right_button_step } else { 0.0 };
+    // The right-hand buttons left with `fold` of them folded away (see `song_left_fold`), speed & visualizer too.
     let right_buttons = |fold: usize| bar_right_buttons(fold) + speed_w;
     // How the theme spreads and scales the transport's buttons.
     let spread = [chrome.transport_gap.clamp(0.7, 1.5), bar_scale * chrome.transport_scale.clamp(0.75, 1.5)];
@@ -3228,6 +3229,17 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
         let opened = out.clicked();
         let popup = widgets::menu_popup(&out).align(egui::RectAlign::TOP_END).align_alternatives(&[egui::RectAlign::BOTTOM_END]);
         super::pages::play_on_menu(app, opened, popup, 320.0);
+    }
+    if vis_in_bar {
+        let active = app.vis_3ds.preset.is_active();
+        let out = right_btn(ui, icon::SPARKLES, &format!("Visualizer ({})", app.vis_3ds.preset.label()), active);
+        widgets::menu_popup(&out)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .align(egui::RectAlign::TOP_END)
+            .align_alternatives(&[egui::RectAlign::BOTTOM_END])
+            .show(|ui| {
+                super::nowplaying::visualizer_menu_body(app, ui);
+            });
     }
     if app.tempo_on {
         tempo_button(app, ui, button_rect(rx), size, bar_rest, accent, dot_floor);

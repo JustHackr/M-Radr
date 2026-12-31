@@ -29,15 +29,15 @@ optional=(
 )
 failed=0
 for file in "${required[@]}" "${optional[@]}"; do
-  if [ -s "$dir/aeri$file" ]; then
-    cp "$dir/aeri$file" "$dir/ytm-rs$file"
-  elif [ -e "$dir/aeri$file" ]; then
-    echo "::error::empty: aeri$file" >&2
+  if [ -s "$dir/m-radr$file" ]; then
+    cp "$dir/m-radr$file" "$dir/ytm-rs$file"
+  elif [ -e "$dir/m-radr$file" ]; then
+    echo "::error::empty: m-radr$file" >&2
     failed=1
   elif [[ " ${optional[*]} " == *" $file "* ]]; then
-    echo "::warning::missing, going ahead without it: aeri$file (and so ytm-rs$file)"
+    echo "::warning::missing, going ahead without it: m-radr$file (and so ytm-rs$file)"
   else
-    echo "::error::missing: aeri$file (and so ytm-rs$file)" >&2
+    echo "::error::missing: m-radr$file (and so ytm-rs$file)" >&2
     failed=1
   fi
 done

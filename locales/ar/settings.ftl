@@ -381,7 +381,6 @@ settings-accent-coloured-controls-desc = زر التشغيل وشريط مستو
 settings-always-show-seek-knob = إظهار مقبض التقديم دائمًا
 settings-always-show-seek-knob-desc = يبقى المقبض على خط التقدّم ظاهرًا، وليس فقط عند الإشارة إليه بالمؤشر، في السمات التي تتضمنه.
 settings-waveform-seek-bar = شريط تمرير بالموجة الصوتية
-settings-waveform-seek-bar-desc = شاهد مدى علو صوت الأغنية على طولها، فوق خط التقدم في «قيد التشغيل الآن»، وفي غيره عند الإشارة إلى الخط. يظهر بمجرد تنزيل الأغنية.
 settings-quality-badge = الجودة بجانب اسم الأغنية
 settings-quality-badge-desc = اعرض شارة جودة الصوت بجانب عنوان الأغنية بدلاً من ترويسة قيد التشغيل الآن.
 settings-centered-search-bar = شريط بحث في المنتصف

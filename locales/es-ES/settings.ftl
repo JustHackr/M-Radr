@@ -374,7 +374,6 @@ settings-accent-coloured-controls-desc = El botón de reproducción y el control
 settings-always-show-seek-knob = Mostrar siempre el control de seek
 settings-always-show-seek-knob-desc = El control de la línea de progreso se queda visible, no solo al señalarlo, en temas que lo tienen.
 settings-waveform-seek-bar = Barra de progreso con forma de onda
-settings-waveform-seek-bar-desc = Muestra el volumen de la canción a lo largo de la barra de progreso en Reproducción en curso y en otros sitios al pasar el cursor. Aparece en cuanto se descarga la canción.
 settings-quality-badge = Calidad junto al nombre de la canción
 settings-quality-badge-desc = Muestra la insignia de calidad de audio junto al título de la canción en lugar de la cabecera de Reproducción en curso.
 settings-centered-search-bar = Barra de búsqueda centrada

@@ -377,7 +377,6 @@ settings-accent-coloured-controls-desc = Nadaje przyciskowi odtwarzania i suwako
 settings-always-show-seek-knob = Zawsze pokazuj uchwyt paska postępu
 settings-always-show-seek-knob-desc = W motywach z uchwytem pozostaje on widoczny, nawet gdy kursor nie wskazuje paska postępu.
 settings-waveform-seek-bar = Pasek postępu z falą dźwiękową
-settings-waveform-seek-bar-desc = Pokazuje głośność utworu na całej długości nad paskiem postępu w widoku Teraz odtwarzane oraz w innych miejscach po najechaniu na pasek. Pojawia się po pobraniu utworu.
 settings-quality-badge = Jakość obok tytułu utworu
 settings-quality-badge-desc = Pokazuj plakietkę jakości dźwięku obok tytułu utworu zamiast w nagłówku Teraz odtwarzane.
 settings-centered-search-bar = Wyśrodkowany pasek wyszukiwania

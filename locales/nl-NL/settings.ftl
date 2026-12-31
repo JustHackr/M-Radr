@@ -373,7 +373,6 @@ settings-accent-coloured-controls-desc = Geeft de afspeelknop en volumeregelaar 
 settings-always-show-seek-knob = Positieknop altijd tonen
 settings-always-show-seek-knob-desc = In thema’s met een positieknop blijft die zichtbaar, ook als je de voortgangsbalk niet aanwijst.
 settings-waveform-seek-bar = Golfvorm-voortgangsbalk
-settings-waveform-seek-bar-desc = Zie hoe luid het nummer overal is, boven de voortgangslijn in Speelt nu en elders wanneer je de lijn aanwijst. Verschijnt zodra het nummer is gedownload.
 settings-quality-badge = Kwaliteit naast de titel
 settings-quality-badge-desc = Toon de audiokwaliteitspil naast de titel in plaats van in de kop van Speelt nu.
 settings-centered-search-bar = Gecentreerde zoekbalk

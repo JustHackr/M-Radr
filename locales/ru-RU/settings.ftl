@@ -377,7 +377,6 @@ settings-accent-coloured-controls-desc = Окрашивает кнопку во�
 settings-always-show-seek-knob = Всегда показывать бегунок воспроизведения
 settings-always-show-seek-knob-desc = В темах с бегунком он остаётся виден, даже если курсор находится вне полосы прогресса.
 settings-waveform-seek-bar = Волновая полоса прокрутки
-settings-waveform-seek-bar-desc = Показывает громкость по ходу трека поверх линии прогресса в «Сейчас играет» и в других местах при наведении на линию. Появляется после загрузки трека.
 settings-quality-badge = Качество рядом с названием трека
 settings-quality-badge-desc = Показывать значок качества звука рядом с названием трека, а не в заголовке «Сейчас играет».
 settings-centered-search-bar = Строка поиска по центру

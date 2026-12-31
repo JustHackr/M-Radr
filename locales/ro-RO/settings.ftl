@@ -374,7 +374,6 @@ settings-accent-coloured-controls-desc = Butonul de redare și glisorul de volum
 settings-always-show-seek-knob = Arată mereu cursorul de redare
 settings-always-show-seek-knob-desc = În temele care îl includ, cursorul de pe bara de progres rămâne vizibil și când nu treci cu mouse-ul peste el.
 settings-waveform-seek-bar = Bară de progres cu forma de undă
-settings-waveform-seek-bar-desc = Vezi cum variază volumul piesei pe bara de progres din ecranul de redare. În restul aplicației, treci cu cursorul peste bară. Forma de undă apare după descărcarea piesei.
 settings-quality-badge = Calitatea lângă numele piesei
 settings-quality-badge-desc = Afișează insigna de calitate audio lângă titlul piesei în locul antetului din În redare.
 settings-centered-search-bar = Bară de căutare centrată

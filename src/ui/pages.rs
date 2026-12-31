@@ -197,6 +197,7 @@ impl Rows {
             replays: self.replays && self.current.is(&t.id),
             hidden: false,
             artist_col: false,
+            mix_badge: None,
         }
     }
 }
@@ -394,6 +395,7 @@ struct ListCtx<'a> {
     /// leave their artist line out, and the rest link their credits through its own songs.
     album: Option<&'a Collection>,
     playlist_numbers: bool,
+    mix: Option<(&'a str, &'a crate::mix::MixStore)>,
 }
 
 /// A song is by the album's own artists (in any order), so its row needn't name them:
@@ -425,7 +427,7 @@ fn row_artists(song: &[Link], album: Option<&[Link]>, column: bool) -> (bool, bo
 /// or picks it while selecting: Ctrl-click picks one song, Shift-click a run of them.
 #[allow(clippy::too_many_arguments)]
 fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], show_album: bool, number: impl Fn(usize, &Track) -> Option<usize>, cx: ListCtx, acts: &mut Vec<Action>) {
-    let ListCtx { sel, find, drag, movable, page, own, album, playlist_numbers } = cx;
+    let ListCtx { sel, find, drag, movable, page, own, album, playlist_numbers, mix } = cx;
     let shown = find.rows(page, tracks);
     let selecting = sel.on(page);
     let plays_col = tracks.iter().any(|t| t.plays.is_some());
@@ -433,7 +435,8 @@ fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], sho
     // Only the whole list in its own order has an order to change. Hidden explicit songs
     // aside: rows are dragged among the ones on show, then counted back in the whole list.
     let reordered = find.reordered(page);
-    let movable = movable && !selecting && !find.searching(page) && !reordered;
+    let mix_view = mix.filter(|(id, store)| store.is_enabled(id) && !reordered && !find.searching(page));
+    let movable = movable && !selecting && !find.searching(page) && !reordered && mix_view.is_none();
     let n = shown.as_ref().map_or(tracks.len(), |s| s.len());
     // Rows on show changing mid-drag (find typed into) make it another list: the drag ends.
     let (drag_list, top) = (egui::Id::unique(("list", page)).with(&shown), ui.cursor().top());
@@ -443,19 +446,23 @@ fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], sho
             tracks[i].id == target_id
         })
     {
-        widgets::try_scroll_to_list_index(ui, top, k);
+        let between_stride = if mix_view.is_some() { 28.0 + ui.spacing().item_spacing.y } else { 0.0 };
+        widgets::try_scroll_to_list_index_stride(ui, top, k, between_stride);
     }
     let g = arrive::group(ui, ("list", page));
     let own_artists = album.map(page_artists);
-    widgets::visible_rows(ui, n, |ui, k| {
+    let draw_row = |ui: &mut Ui, k: usize| {
         let i = shown.as_ref().map_or(k, |s| s[k]);
         let t = &tracks[i];
-        // Keyed on the song as well as the place: a song's open menu closes when the order
-        // changes under it, instead of turning into another song's.
         ui.push_id(&t.id, |ui| {
-            // Any song can be dragged onto a playlist in the sidebar.
             row_drag::grip(ui, drag, drag_list, k, t);
             let (album_artists, artist_col) = row_artists(&t.artists, own_artists.as_deref(), rows.artist_column);
+            let mix_badge = mix.map(|(_, store)| {
+                let meta = store.meta(&t.id);
+                let bpm = meta.and_then(|m| m.bpm);
+                let key = meta.and_then(|m| m.camelot.clone().or_else(|| m.key.clone()));
+                (bpm, key)
+            });
             let o = RowOpts {
                 playlist_number: playlist_numbers.then_some((i + 1, tracks.len())),
                 selected: selecting.then(|| sel.rows.contains(&i)),
@@ -468,23 +475,58 @@ fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], sho
                 dur_w,
                 album_artists,
                 artist_col,
+                mix_badge,
                 ..rows.opts(liked, t, number(i, t), show_album)
             };
             let credit_video = album.map(|album| album.artist_credit_video(i, &t.id));
             let resp = arrive::item(ui, g, k, 10.0, |ui| widgets::track_row_with_artist_links(ui, t, &o, credit_video, acts));
-            // A run of picks is of the rows on show, in their order on screen.
             let click = widgets::row_click(ui, &resp, rows.transfer_pick, selecting, sel.active);
             if sel.click(page, i, shown.as_deref(), click) {
                 if let Some(s) = shown.as_ref().filter(|_| reordered || find.searching(page)) {
-                    // What's on show plays, in its order. (Hidden explicit songs alone: the queue
-                    // leaves those out.)
                     acts.push(rows.play(Action::PlayFound(s.iter().map(|&r| tracks[r].clone()).collect(), k)));
                 } else {
                     acts.push(rows.play(Action::Play(tracks.to_vec(), i)));
                 }
             }
         });
-    });
+    };
+    if let Some((playlist_id, store)) = mix_view {
+        const PILL_ROW_H: f32 = 28.0;
+        let mut clicked_transition: Option<usize> = None;
+        widgets::visible_rows_interleaved(ui, n, PILL_ROW_H, draw_row, |ui, k| {
+            let idx_a = shown.as_ref().map_or(k, |s| s[k]);
+            let idx_b = shown.as_ref().map_or(k + 1, |s| s[k + 1]);
+            let (a, b) = (&tracks[idx_a], &tracks[idx_b]);
+            let tr = store.transition_between(playlist_id, &a.id, &b.id);
+            let (label, accent_tint) = match tr {
+                Some(t) => (format!("{} • {:.1}s", t.preset.label(), t.overlap_ms as f32 / 1000.0), t.preset != crate::mix::MixPreset::Auto),
+                None => ("Auto • 6.0s".to_owned(), false),
+            };
+            let (row_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), PILL_ROW_H), Sense::hover());
+            let line_x = row_rect.left() + 34.0;
+            ui.painter().vline(line_x, row_rect.y_range(), egui::Stroke::new(1.5, theme::glass(0.16)));
+            let pill_rect = Rect::from_min_size(pos2(line_x + 14.0, row_rect.center().y - 11.0), vec2(124.0, 22.0));
+            let resp = widgets::named(ui.interact(pill_rect, ui.scope_id().with(("mix-pill", idx_a)), Sense::click()), &label).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let fill = if resp.hovered() {
+                theme::with_alpha(rows.accent, 0.24)
+            } else if accent_tint {
+                theme::with_alpha(rows.accent, 0.14)
+            } else {
+                theme::glass(0.08)
+            };
+            ui.painter().rect_filled(pill_rect, 11.0, fill);
+            ui.painter().rect_stroke(pill_rect, 11.0, egui::Stroke::new(1.0, theme::with_alpha(rows.accent, if resp.hovered() { 0.65 } else { 0.28 })), egui::StrokeKind::Inside);
+            ui.painter().text(pill_rect.center(), Align2::CENTER_CENTER, &label, theme::semibold(11.5), if resp.hovered() || accent_tint { rows.accent } else { theme::text_dim() });
+            if resp.clicked() {
+                clicked_transition = Some(idx_a);
+            }
+        });
+        if let Some(index) = clicked_transition {
+            acts.push(Action::OpenTransitionEditor { playlist_id: playlist_id.to_owned(), index });
+        }
+    } else {
+        widgets::visible_rows(ui, n, draw_row);
+    }
     if !movable {
         row_drag::carry(ui, drag, drag_list);
     } else if let Some(d) = row_drag::feedback(ui, drag, drag_list, row_drag::Rows { top, first: 0, lowest: 0, end: n, accent: rows.accent, spaced: None }) {
@@ -1929,11 +1971,12 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             };
             // The most these buttons take (Save to library's the widest); below that, the
             // find box takes a line of its own. The compact header has it over the list.
-            const BUTTONS_W: f32 = 820.0;
+            let buttons_w = if !is_album && !c.is_show() { 910.0 } else { 820.0 };
             let tools_w = super::find::BOX_W + if is_album { 0.0 } else { SORT_W };
-            let beside = !compact && full >= BUTTONS_W + tools_w;
+            let beside = !compact && full >= buttons_w + tools_w;
             let page = &app.page;
             let (selection, find) = (&mut app.selection, &mut app.find);
+            let show_shuffle = !is_album || app.shuffle_albums;
             ui.horizontal(|ui| {
                 let width = if beside { full - tools_w - 16.0 } else { full };
                 ui.allocate_ui_with_layout(vec2(width, 38.0), egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
@@ -1944,56 +1987,64 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                     {
                         acts.push(Action::Play(tracks.clone(), i));
                     }
-                    let shuffle_resp = match mode {
-                        super::ShuffleState::Smart => widgets::custom_pill(ui, crate::tr!("settings-smart-shuffle"), true, |ui, c, fg| super::vector::lucide(ui, super::vector::SMART_SHUFFLE, c, 17.0, fg)),
-                        super::ShuffleState::On => pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), true),
-                        super::ShuffleState::Off => pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false),
-                    }
-                    .on_hover_text(match (mode, smart_ok) {
-                        (super::ShuffleState::Off, true) => crate::tr!("settings-shuffle-tip-off-menu"),
-                        (super::ShuffleState::Off, false) => crate::tr!("settings-shuffle-tip-off"),
-                        (super::ShuffleState::On, true) => crate::tr!("settings-shuffle-tip-on-smart"),
-                        (super::ShuffleState::On, false) => crate::tr!("settings-shuffle-tip-on"),
-                        (super::ShuffleState::Smart, _) => crate::tr!("settings-shuffle-tip-smart"),
-                    });
-                    if shuffle_resp.clicked() && !tracks.is_empty() {
-                        if here {
-                            let next = match (mode, smart_ok) {
-                                (super::ShuffleState::Off, _) => super::ShuffleState::On,
-                                (super::ShuffleState::On, true) => super::ShuffleState::Smart,
-                                (super::ShuffleState::On, false) | (super::ShuffleState::Smart, _) => super::ShuffleState::Off,
-                            };
-                            acts.push(Action::SetShuffleMode(next));
-                        } else {
-                            acts.push(Action::ShuffleWithMode(tracks.clone(), false));
+                    if show_shuffle {
+                        let shuffle_resp = match mode {
+                            super::ShuffleState::Smart => widgets::custom_pill(ui, crate::tr!("settings-smart-shuffle"), true, |ui, c, fg| super::vector::lucide(ui, super::vector::SMART_SHUFFLE, c, 17.0, fg)),
+                            super::ShuffleState::On => pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), true),
+                            super::ShuffleState::Off => pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false),
+                        }
+                        .on_hover_text(match (mode, smart_ok) {
+                            (super::ShuffleState::Off, true) => crate::tr!("settings-shuffle-tip-off-menu"),
+                            (super::ShuffleState::Off, false) => crate::tr!("settings-shuffle-tip-off"),
+                            (super::ShuffleState::On, true) => crate::tr!("settings-shuffle-tip-on-smart"),
+                            (super::ShuffleState::On, false) => crate::tr!("settings-shuffle-tip-on"),
+                            (super::ShuffleState::Smart, _) => crate::tr!("settings-shuffle-tip-smart"),
+                        });
+                        if shuffle_resp.clicked() && !tracks.is_empty() {
+                            if here {
+                                let next = match (mode, smart_ok) {
+                                    (super::ShuffleState::Off, _) => super::ShuffleState::On,
+                                    (super::ShuffleState::On, true) => super::ShuffleState::Smart,
+                                    (super::ShuffleState::On, false) | (super::ShuffleState::Smart, _) => super::ShuffleState::Off,
+                                };
+                                acts.push(Action::SetShuffleMode(next));
+                            } else {
+                                acts.push(Action::ShuffleWithMode(tracks.clone(), false));
+                            }
+                        }
+                        if smart_ok {
+                            widgets::context_popup(&shuffle_resp).show(|ui| {
+                                widgets::menu_body(ui, 170.0);
+                                if option_row(ui, crate::tr!("settings-shuffle-off"), mode == super::ShuffleState::Off).clicked() {
+                                    if here {
+                                        acts.push(Action::SetShuffleMode(super::ShuffleState::Off));
+                                    }
+                                    ui.close();
+                                }
+                                if option_row(ui, crate::tr!("ui-shuffle"), mode == super::ShuffleState::On).clicked() {
+                                    if here {
+                                        acts.push(Action::SetShuffleMode(super::ShuffleState::On));
+                                    } else if !tracks.is_empty() {
+                                        acts.push(Action::ShuffleWithMode(tracks.clone(), false));
+                                    }
+                                    ui.close();
+                                }
+                                if option_row(ui, crate::tr!("settings-smart-shuffle"), mode == super::ShuffleState::Smart).clicked() {
+                                    if here {
+                                        acts.push(Action::SetShuffleMode(super::ShuffleState::Smart));
+                                    } else if !tracks.is_empty() {
+                                        acts.push(Action::ShuffleWithMode(tracks.clone(), true));
+                                    }
+                                    ui.close();
+                                }
+                            });
                         }
                     }
-                    if smart_ok {
-                        widgets::context_popup(&shuffle_resp).show(|ui| {
-                            widgets::menu_body(ui, 170.0);
-                            if option_row(ui, crate::tr!("settings-shuffle-off"), mode == super::ShuffleState::Off).clicked() {
-                                if here {
-                                    acts.push(Action::SetShuffleMode(super::ShuffleState::Off));
-                                }
-                                ui.close();
-                            }
-                            if option_row(ui, crate::tr!("ui-shuffle"), mode == super::ShuffleState::On).clicked() {
-                                if here {
-                                    acts.push(Action::SetShuffleMode(super::ShuffleState::On));
-                                } else if !tracks.is_empty() {
-                                    acts.push(Action::ShuffleWithMode(tracks.clone(), false));
-                                }
-                                ui.close();
-                            }
-                            if option_row(ui, crate::tr!("settings-smart-shuffle"), mode == super::ShuffleState::Smart).clicked() {
-                                if here {
-                                    acts.push(Action::SetShuffleMode(super::ShuffleState::Smart));
-                                } else if !tracks.is_empty() {
-                                    acts.push(Action::ShuffleWithMode(tracks.clone(), true));
-                                }
-                                ui.close();
-                            }
-                        });
+                    if !tracks.is_empty() && !is_album && !c.is_show() {
+                        let mix_on = app.mix_store.is_enabled(id);
+                        if pill(ui, "Mix", Some(icon::DISC_3), mix_on).on_hover_text("Toggle playlist Mix transitions and BPM/key view").clicked() {
+                            acts.push(Action::TogglePlaylistMix(id.to_owned()));
+                        }
                     }
                     // From the first song listed, not one by a hidden artist before it.
                     if !compact
@@ -2133,7 +2184,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     // And in the custom order, not one of YouTube Music's sorts.
     let suggest = own && o.complete && !matches!(id, "LM" | "SE");
     let movable = own && o.complete && !app.lists.loading(id) && !matches!(id, "LM" | "SE") && c.sorts.iter().all(|s| !s.on || s.manual);
-    list(ui, &rows, &app.liked, tracks, !is_album, number, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable, page: &app.page, own, album: (is_album || c.is_show()).then_some(c), playlist_numbers: !is_album && !c.is_show() && app.playlist_track_numbers }, acts);
+    list(ui, &rows, &app.liked, tracks, !is_album, number, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable, page: &app.page, own, album: (is_album || c.is_show()).then_some(c), playlist_numbers: !is_album && !c.is_show() && app.playlist_track_numbers, mix: (!is_album && !c.is_show()).then_some((id, &app.mix_store)) }, acts);
     if more {
         widgets::skeleton_rows(ui, now, 3);
     }
@@ -2525,7 +2576,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 find_box_right(ui, &mut app.find, &mut app.selection, &app.page, &h.tracks);
             });
             ui.add_space(8.0);
-            list(ui, &rows, &app.liked, &h.tracks, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false }, &mut app.actions);
+            list(ui, &rows, &app.liked, &h.tracks, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false, mix: None }, &mut app.actions);
             let mut load = false;
             if h.pages.more() {
                 let top = ui.cursor().top();
@@ -2565,7 +2616,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.add_space(20.0);
                 ui.label(RichText::new(crate::tr!("nav-no-uploads")).color(theme::text_dim()));
             }
-            list(ui, &rows, &app.liked, up, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false }, &mut app.actions);
+            list(ui, &rows, &app.liked, up, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false, mix: None }, &mut app.actions);
         }
         LibTab::Cached => {
             let Some(songs) = &app.cached else {
@@ -2592,7 +2643,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.label(RichText::new(crate::tr!("nav-no-cached")).color(theme::text_dim()));
                 return;
             }
-            list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false }, &mut app.actions);
+            list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false, mix: None }, &mut app.actions);
         }
         LibTab::Downloads => {
             if super::offline_playlists::draw(app, ui, &rows) {
@@ -2647,7 +2698,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.label(RichText::new(crate::tr!("nav-no-downloads")).color(theme::text_dim()));
                 return;
             }
-            list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false }, &mut app.actions);
+            list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false, mix: None }, &mut app.actions);
         }
         LibTab::Recognized => {
             let songs = app.recognized.songs();
@@ -2670,7 +2721,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 find_box_right(ui, &mut app.find, &mut app.selection, &app.page, songs);
             });
             ui.add_space(10.0);
-            list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false }, &mut app.actions);
+            list(ui, &rows, &app.liked, songs, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: false, mix: None }, &mut app.actions);
         }
         // Liked Music, and the songs saved to the library: kept like any playlist.
         LibTab::Songs | LibTab::Saved => {
@@ -2700,7 +2751,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 });
                 ui.add_space(10.0);
             }
-            list(ui, &rows, &app.liked, liked, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: app.playlist_track_numbers }, &mut app.actions);
+            list(ui, &rows, &app.liked, liked, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album: None, playlist_numbers: app.playlist_track_numbers, mix: None }, &mut app.actions);
             if more {
                 widgets::skeleton_rows(ui, now, 3);
             }
@@ -3515,9 +3566,15 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
             });
         });
         divider(ui);
-        setting_row(ui, tr!("settings-shuffle-unplayed-albums"), Some(tr!("settings-shuffle-unplayed-albums-desc")), |ui| {
-            toggle(ui, &mut app.shuffle_unplayed_albums, tr!("settings-shuffle-unplayed-albums"));
+        setting_row(ui, "Shuffle albums", Some("Allow shuffling albums instead of playing their tracks in order"), |ui| {
+            toggle(ui, &mut app.shuffle_albums, "Shuffle albums");
         });
+        if app.shuffle_albums {
+            divider(ui);
+            setting_row(ui, tr!("settings-shuffle-unplayed-albums"), Some(tr!("settings-shuffle-unplayed-albums-desc")), |ui| {
+                toggle(ui, &mut app.shuffle_unplayed_albums, tr!("settings-shuffle-unplayed-albums"));
+            });
+        }
         divider(ui);
         setting_row(ui, tr!("settings-smart-shuffle"), Some(tr!("settings-smart-shuffle-desc")), |ui| {
             if toggle(ui, &mut app.smart_shuffle_enabled, tr!("settings-smart-shuffle")).changed() && !app.smart_shuffle_enabled {
@@ -4670,10 +4727,6 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
         setting_row(ui, tr!("settings-always-show-seek-knob"), Some(tr!("settings-always-show-seek-knob-desc")), |ui| {
             toggle(ui, &mut app.seek_knob_always, tr!("settings-always-show-seek-knob"));
         });
-        divider(ui);
-        setting_row(ui, tr!("settings-waveform-seek-bar"), Some(tr!("settings-waveform-seek-bar-desc")), |ui| {
-            toggle(ui, &mut app.waveform_seek_bar, tr!("settings-waveform-seek-bar"));
-        });
         // Where the app draws the title bar itself: Windows, and Linux where it's asked to.
         if super::titlebar::custom() {
             divider(ui);
@@ -4753,9 +4806,41 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
         divider(ui);
         setting_row(ui, tr!("settings-visualizer"), Some(tr!("settings-visualizer-desc")), |ui| {
             if toggle(ui, &mut app.visualizer, tr!("settings-visualizer")).changed() {
-                app.audio.set_spectrum(app.visualizer);
+                app.audio.set_spectrum(app.visualizer || app.vis_3ds.preset.is_active());
             }
         });
+        divider(ui);
+        setting_row(ui, "Visualizer background preset", Some("Nintendo 3DS Sound-inspired background shown behind spinning vinyl and synced lyrics"), |ui| {
+            let btn = dropdown_button(ui, app.vis_3ds.preset.label(), 180.0, "Visualizer background preset");
+            widgets::menu_popup(&btn).show(|ui| {
+                widgets::menu_body(ui, 190.0);
+                for preset in super::visualizer_3ds::VisualizerPreset::ALL {
+                    if option_row(ui, preset.label(), preset == app.vis_3ds.preset).clicked() {
+                        app.vis_3ds.preset = preset;
+                        ui.close();
+                    }
+                }
+            });
+        });
+        if app.vis_3ds.preset.is_active() {
+            divider(ui);
+            setting_row(ui, "Visualizer color palette", Some("Use colors sampled from album art or the retro neon palette"), |ui| {
+                let btn = dropdown_button(ui, app.fs_vis_palette.label(), 160.0, "Visualizer color palette");
+                widgets::menu_popup(&btn).show(|ui| {
+                    widgets::menu_body(ui, 170.0);
+                    for mode in super::visualizer_3ds::PaletteMode::ALL {
+                        if option_row(ui, mode.label(), mode == app.fs_vis_palette).clicked() {
+                            app.fs_vis_palette = mode;
+                            ui.close();
+                        }
+                    }
+                });
+            });
+            divider(ui);
+            setting_row(ui, "Visualizer background dim", Some("Darken the visualizer behind vinyl and lyrics for readability"), |ui| {
+                ui.add(egui::Slider::new(&mut app.vis_3ds.dim_alpha, 0.0..=0.85).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
+            });
+        }
         divider(ui);
         setting_row(ui, tr!("settings-dim-bright-covers"), Some(tr!("settings-dim-bright-covers-desc")), |ui| {
             toggle(ui, &mut app.dim_bright, tr!("settings-dim-bright-covers"));
@@ -5692,7 +5777,7 @@ fn settings_about(app: &mut App, ui: &mut Ui) {
         // The row only senses hover, so it's no extra Tab stop: the pill is the one for
         // the keyboard and screen readers.
         let (mut copy, mut on_pill) = (false, false);
-        let row = setting_row_response(ui, &format!("Aeri {version}"), Some(tr!("settings-about-tagline")), &[tr!("settings-copy")], 210.0, |ui| {
+        let row = setting_row_response(ui, &format!("M-Radr {version}"), Some(tr!("settings-about-tagline")), &[tr!("settings-copy")], 210.0, |ui| {
             let p = pill(ui, tr!("settings-copy"), Some(icon::COPY), false);
             (copy, on_pill) = (p.clicked(), p.contains_pointer());
         });
@@ -5725,6 +5810,7 @@ fn settings_about(app: &mut App, ui: &mut Ui) {
             }
         });
         for (title, desc) in [
+            ("Forked from Aeri", "Based on Aeri by grapedjuice (GPL-3.0) · github.com/grapedjuice/aeri"),
             (tr!("settings-lyrics"), tr!("settings-about-lyrics-sources")),
             (tr!("settings-themes"), tr!("settings-about-themes-credit")),
             (tr!("settings-background"), tr!("settings-about-background-credit")),
@@ -5747,7 +5833,7 @@ fn settings_sign_off(app: &mut App, ui: &mut Ui) {
     ui.add_space(40.0);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0), Sense::hover());
     icon_at(ui, crate::appicon::get(app.app_icon), Rect::from_center_size(pos2(rect.center().x, rect.top() + 22.0), vec2(44.0, 44.0)));
-    ui.painter().text(pos2(rect.center().x, rect.top() + 58.0), Align2::CENTER_CENTER, "Aeri", theme::bold(17.0), theme::text());
+    ui.painter().text(pos2(rect.center().x, rect.top() + 58.0), Align2::CENTER_CENTER, "M-Radr", theme::bold(17.0), theme::text());
     ui.painter().text(pos2(rect.center().x, rect.top() + 82.0), Align2::CENTER_CENTER, text, theme::regular(13.0), theme::text_dim());
 }
 

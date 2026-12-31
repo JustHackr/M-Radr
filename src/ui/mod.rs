@@ -32,6 +32,7 @@ mod lists;
 mod lyric_prefs;
 mod lyrics_ask;
 mod mini;
+mod mix_editor;
 mod move_downloads;
 mod notes;
 mod presence;
@@ -58,6 +59,7 @@ mod shell;
 mod shuffle;
 mod sing;
 mod titlebar;
+mod visualizer_3ds;
 mod volume_wheel;
 pub use titlebar::{custom as custom_titlebar, init as init_titlebar, inset as titlebar_inset, set_hwnd as set_titlebar_hwnd};
 #[cfg(target_os = "macos")]
@@ -307,6 +309,7 @@ pub enum ShuffleState {
 }
 
 /// User intents collected while drawing; applied after the frame's UI pass.
+#[allow(clippy::large_enum_variant)]
 pub enum Action {
     OpenPlayingFrom(PlayingOrigin),
     /// Shuffle a collection's tracks, optionally turning Smart shuffle on (`smart`).
@@ -437,6 +440,14 @@ pub enum Action {
     TogglePlay,
     /// A song chosen on the search page as the Spotify transfer's match.
     TransferPick(Track),
+    /// Toggle DJ Mix mode on or off for playlist `id`.
+    TogglePlaylistMix(String),
+    /// Open the Transition Editor modal for transition `index` of playlist `playlist_id`.
+    OpenTransitionEditor { playlist_id: String, index: usize },
+    /// Persist edits to a playlist's transition without closing the editor.
+    UpdateTransition { playlist_id: String, index: usize, transition: crate::mix::TrackTransition },
+    /// Audition the transition window between `from` and `to`.
+    PreviewTransition { from: Track, to: Track, transition: crate::mix::TrackTransition },
 }
 
 /// Giving memory back while the window stays hidden (`trim_hidden`).
@@ -467,6 +478,7 @@ enum NewCover {
     Removed,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Dialog {
     /// `query` narrows the list down to the playlists whose names have its words.
     PickPlaylist { tracks: Vec<Track>, query: String, ticks: dialogs::Ticks },
@@ -506,6 +518,7 @@ enum Dialog {
     /// Manual lyrics search and local file import for a track.
     ManualLyrics(dialogs::ManualLyrics),
     AlbumCover(dialogs::AlbumCover),
+    MixTransition(mix_editor::TransitionEditor),
 }
 
 /// Song info's credits: none to ask for (an upload), on their way, or as they came.
@@ -1059,6 +1072,7 @@ pub struct App {
     shuffle_mode: ShuffleMode,
     smart_shuffle_enabled: bool,
     smart_shuffle_every: u8,
+    shuffle_albums: bool,
     shuffle_unplayed_albums: bool,
     smart_seed: Option<String>,
     /// The last song ended with nothing after it: radio carries on from there.
@@ -1143,6 +1157,10 @@ pub struct App {
     spectrum_running: bool,
     /// Last visualizer preference seen by the visibility sync, including settings changes.
     spectrum_setting: bool,
+    /// Full-screen background 3DS visualizer, palette mode, and FFT analyzer.
+    fs_vis_palette: visualizer_3ds::PaletteMode,
+    vis_analyzer: crate::audio::tap::VisualizerAnalyzer,
+    vis_3ds: visualizer_3ds::Retro3DSVisualizer,
     /// Bright album art is darkened behind now playing and the pages, for the text over it.
     dim_bright: bool,
     /// Whether a mouse wheel's notches glide (#447). Touchpads scroll as before.
@@ -1209,6 +1227,14 @@ pub struct App {
     sing_level: u8,
     /// The next song starts because this one is ending: crossfade into it.
     handoff: bool,
+    /// Active handoff uses Mix mode curves rather than standard crossfade.
+    mix_handoff: bool,
+    /// Optional Track B intro cue offset applied when Mix handoff starts Track B.
+    mix_intro_cue: Option<Duration>,
+    /// Playlist Mix configs (`playlist_mixes.json`) + analyzed audio cache (`mix_meta.db`).
+    mix_store: crate::mix::MixStore,
+    /// Tracks already submitted to background Mix analysis this session.
+    mix_analyzed_asked: HashSet<String>,
     /// The sleep timer, when it's set (not saved).
     sleep: Option<Sleep>,
     /// SponsorBlock segments for a video, and when one was last skipped.
@@ -1220,6 +1246,7 @@ pub struct App {
     /// The shapes of the songs played this run, by video id (`None`: the song has none), and
     /// the play one was last asked for in: one that didn't come is asked for again in the next.
     waveforms: HashMap<String, Option<crate::waveform::Waveform>>,
+    #[allow(dead_code)]
     waveform_asked: Option<u64>,
     /// The same videos' public like counts, from the same answers: `None` while on their
     /// way, or when they're hidden.
@@ -1590,18 +1617,26 @@ impl App {
     /// Keep the audio thread's spectrum work tied to the one surface that shows it: now
     /// playing's visualizer. The playing row's bars are drawn without it.
     fn sync_spectrum(&mut self) {
+        let vis_active = self.visualizer || self.vis_3ds.preset.is_active();
         let running = !self.window_hidden
             && !self.mini.busy()
             && self.playing()
             && self.np_open
             && self.current().is_some()
-            && self.visualizer
+            && vis_active
             && !self.phone_plays()
             && self.shown_video().is_none();
-        if running != self.spectrum_running || self.visualizer != self.spectrum_setting {
+        if running != self.spectrum_running || vis_active != self.spectrum_setting {
             self.audio.set_spectrum(running);
             self.spectrum_running = running;
-            self.spectrum_setting = self.visualizer;
+            self.spectrum_setting = vis_active;
+        }
+    }
+
+    pub(super) fn active_vis_palette(&self) -> [Color32; 3] {
+        match self.fs_vis_palette {
+            visualizer_3ds::PaletteMode::RetroNeon => visualizer_3ds::NEON_PALETTE,
+            visualizer_3ds::PaletteMode::Album => self.cover_colours().map_or(visualizer_3ds::NEON_PALETTE, |a| a.palette),
         }
     }
 
@@ -1701,6 +1736,10 @@ impl App {
         let (pinned_a, pinned_b) = distinct_pins(pinned(get("pinned_a"), get("pinned_a_name")), pinned(get("pinned_b"), get("pinned_b_name")));
         let mut app = Self {
             song_sound: song_sound::SongSound::load(backend.data_dir(), get("podcast_speed").and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(1.0).clamp(crate::audio::tempo::MIN_SPEED, crate::audio::tempo::MAX_SPEED)),
+            mix_store: crate::mix::MixStore::load(backend.data_dir()),
+            mix_handoff: false,
+            mix_intro_cue: None,
+            mix_analyzed_asked: HashSet::new(),
             backend,
             audio,
             ch,
@@ -1940,7 +1979,7 @@ impl App {
             backdrop_saved,
             app_icon,
             tray: None,
-            window_title: "Aeri".to_owned(),
+            window_title: "M-Radr".to_owned(),
             song_notifications: get("song_notifications").is_some_and(|v| v == "1"),
             media_controls: get("media_controls").is_none_or(|v| v == "1"),
             notifier: None,
@@ -2001,6 +2040,7 @@ impl App {
             shuffle_mode,
             smart_shuffle_enabled: get("smart_shuffle_enabled").is_none_or(|v| v == "1"),
             smart_shuffle_every: get("smart_shuffle_every").and_then(|v| v.parse::<u8>().ok()).map_or(3, |n| n.clamp(1, 10)),
+            shuffle_albums: get("shuffle_albums").is_some_and(|v| v == "1"),
             shuffle_unplayed_albums: get("shuffle_unplayed_albums").is_some_and(|v| v == "1"),
             smart_seed: None,
             ended: false,
@@ -2048,7 +2088,14 @@ impl App {
             reactive_bg: get("reactive_bg").is_none_or(|v| v == "1"),
             visualizer: get("visualizer").is_some_and(|v| v == "1"),
             spectrum_running: false,
-            spectrum_setting: get("visualizer").is_some_and(|v| v == "1"),
+            spectrum_setting: get("visualizer").is_some_and(|v| v == "1")
+                || get("fs_vis_preset").as_deref().map(visualizer_3ds::VisualizerPreset::from_key).unwrap_or_default().is_active(),
+            fs_vis_palette: get("fs_vis_palette").as_deref().map(visualizer_3ds::PaletteMode::from_key).unwrap_or_default(),
+            vis_analyzer: Default::default(),
+            vis_3ds: visualizer_3ds::Retro3DSVisualizer::new(
+                get("fs_vis_preset").as_deref().map(visualizer_3ds::VisualizerPreset::from_key).unwrap_or_default(),
+                get("fs_vis_dim").and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(0.45),
+            ),
             dim_bright: get("dim_bright").is_none_or(|v| v == "1"),
             high_refresh: get("high_refresh").is_some_and(|v| v == "1"),
             smooth_scroll: get("smooth_scroll").is_none_or(|v| v == "1"),
@@ -2056,7 +2103,7 @@ impl App {
             compact_collection_actions: get("compact_collection_actions").is_some_and(|v| v == "1"),
             rubber_band: get("rubber_band").is_none_or(|v| v == "1"),
             seek_knob_always: get("seek_knob_always").is_some_and(|v| v == "1"),
-            waveform_seek_bar: get("waveform_seek_bar").is_some_and(|v| v == "1"),
+            waveform_seek_bar: false,
             quality_badge: get("quality_badge").is_some_and(|v| v == "1"),
             centered_search_bar: get("centered_search_bar").is_some_and(|v| v == "1"),
             artist_column: artist_column(get("artist_column").as_deref()),
@@ -3902,6 +3949,7 @@ impl App {
         storage.set_string("shuffle_mode", self.shuffle_mode.key().to_owned());
         storage.set_string("smart_shuffle_enabled", b(self.smart_shuffle_enabled));
         storage.set_string("smart_shuffle_every", self.smart_shuffle_every.to_string());
+        storage.set_string("shuffle_albums", b(self.shuffle_albums));
         storage.set_string("shuffle_unplayed_albums", b(self.shuffle_unplayed_albums));
         storage.set_string("jam_name", self.jam.name.clone());
         let cache = self.logged_in.then(|| AccountCache {
@@ -4054,6 +4102,9 @@ impl App {
         storage.set_string("lyrics_hide_title", b(self.lyrics_hide_title));
         storage.set_string("reactive_bg", b(self.reactive_bg));
         storage.set_string("visualizer", b(self.visualizer));
+        storage.set_string("fs_vis_preset", self.vis_3ds.preset.key().to_owned());
+        storage.set_string("fs_vis_palette", self.fs_vis_palette.key().to_owned());
+        storage.set_string("fs_vis_dim", format!("{:.2}", self.vis_3ds.dim_alpha));
         storage.set_string("dim_bright", b(self.dim_bright));
         storage.set_string("high_refresh", b(self.high_refresh));
         storage.set_string("smooth_scroll", b(self.smooth_scroll));
@@ -4112,6 +4163,7 @@ impl App {
         }
         if !test_run {
             self.song_sound.save();
+            self.mix_store.save();
             self.note_where_left();
             storage.set_string("resume_points", serde_json::to_string(&self.resume).unwrap_or_default());
             storage.set_string("playlist_left_at", serde_json::to_string(&self.left_lists).unwrap_or_default());

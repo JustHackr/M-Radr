@@ -377,7 +377,6 @@ settings-accent-coloured-controls-desc = Зафарбовує кнопку ві�
 settings-always-show-seek-knob = Завжди показувати повзунок відтворення
 settings-always-show-seek-knob-desc = У темах із повзунком його видно, навіть коли вказівник розташований за межами смуги поступу.
 settings-waveform-seek-bar = Смуга перемотування з осцилограмою
-settings-waveform-seek-bar-desc = Показує гучність треку по всій довжині поверх лінії прогресу на екрані «Зараз грає», а в інших місцях — при наведенні на лінію. З’являється після завантаження треку.
 settings-quality-badge = Якість поруч із назвою треку
 settings-quality-badge-desc = Показувати значок якості звуку поруч із назвою треку, а не в заголовку «Зараз грає».
 settings-centered-search-bar = Рядок пошуку по центру

@@ -371,7 +371,6 @@ settings-accent-coloured-controls-desc = ปุ่มเล่นและแถ
 settings-always-show-seek-knob = แสดงปุ่มค้นหาเสมอ
 settings-always-show-seek-knob-desc = ปุ่มบนเส้นความคืบหน้าจะยังคงอยู่ในธีมที่มีปุ่มนั้น ไม่ใช่แค่เมื่อคุณชี้ไปที่มันเท่านั้น
 settings-waveform-seek-bar = แถบเลื่อนแบบรูปคลื่นเสียง
-settings-waveform-seek-bar-desc = ดูระดับความดังตลอดทั้งเพลงบนเส้นความคืบหน้าในหน้ากำลังเล่น และในจุดอื่นเมื่อชี้ที่เส้น จะแสดงขึ้นเมื่อดาวน์โหลดเพลงแล้ว
 settings-quality-badge = แสดงคุณภาพข้างชื่อเพลง
 settings-quality-badge-desc = แสดงป้ายคุณภาพเสียงข้างชื่อเพลงแทนส่วนหัวของกำลังเล่นอยู่
 settings-centered-search-bar = แถบค้นหาอยู่ตรงกลาง

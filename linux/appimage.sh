@@ -45,7 +45,7 @@ install -Dm644 "$root/linux/ytm-rs.desktop" "$app/ytm-rs.desktop"
 install -Dm644 "$root/assets/icon/icon.png" "$app/ytm-rs.png"
 install -Dm644 "$root/assets/icon/icon.png" "$app/usr/share/icons/hicolor/256x256/apps/ytm-rs.png"
 
-image="$out/aeri-$version-linux-$arch.AppImage"
+image="$out/m-radr-$version-linux-$arch.AppImage"
 # Unpacked rather than mounted: CI runners have no FUSE. Built aside, on the same disk,
 # and moved in, so a failed build leaves no half-written image to attach.
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$arch "$APPIMAGETOOL" --no-appstream --runtime-file "$APPIMAGE_RUNTIME" "$app" "$work/image"

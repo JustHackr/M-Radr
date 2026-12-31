@@ -373,7 +373,6 @@ settings-accent-coloured-controls-desc = प्रगति रेखा की 
 settings-always-show-seek-knob = हमेशा सीक नॉब दिखाएं
 settings-always-show-seek-knob-desc = प्रगति रेखा पर घुंडी ऊपर रहती है, न केवल जब आप उस पर इशारा करते हैं, बल्कि उन विषयों में भी जिनमें एक होता है।
 settings-waveform-seek-bar = वेवफ़ॉर्म सीक बार
-settings-waveform-seek-bar-desc = अभी चल रहा है में प्रोग्रेस लाइन के ऊपर, और अन्यत्र लाइन पर पॉइंट करने पर, पूरे गाने में ध्वनि की तीव्रता देखें। गाना डाउनलोड होने के बाद यह दिखाई देता है।
 settings-quality-badge = गाने के नाम के पास गुणवत्ता
 settings-quality-badge-desc = अभी खेल रहा हूँ के हेडर के बजाय गाने के शीर्षक के पास ऑडियो गुणवत्ता बैज दिखाएँ।
 settings-centered-search-bar = केंद्रित खोज बार

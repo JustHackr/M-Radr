@@ -373,7 +373,6 @@ settings-accent-coloured-controls-desc = 播放按钮和音量滑块采用强调
 settings-always-show-seek-knob = 始终显示搜索旋钮
 settings-always-show-seek-knob-desc = 进度线上的旋钮保持向上状态，不仅是当您指向它时，在有进度线上的主题中也是如此。
 settings-waveform-seek-bar = 波形进度条
-settings-waveform-seek-bar-desc = 在“正在播放”的进度条上，以及在其他界面将指针移到进度条上时，查看整首歌的响度变化。歌曲下载完成后即会显示。
 settings-quality-badge = 在歌名旁显示音质
 settings-quality-badge-desc = 将音质标识显示在歌曲标题旁，而不是“正在播放”的顶部标题栏中。
 settings-centered-search-bar = 居中搜索栏

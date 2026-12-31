@@ -373,7 +373,6 @@ settings-accent-coloured-controls-desc = Färbt Wiedergabeknopf und Lautstärker
 settings-always-show-seek-knob = Positionsregler immer anzeigen
 settings-always-show-seek-knob-desc = In Designs mit Positionsregler bleibt dieser auch ohne Mauszeiger auf der Fortschrittsleiste sichtbar.
 settings-waveform-seek-bar = Wellenform-Fortschrittsleiste
-settings-waveform-seek-bar-desc = Zeigt über der Fortschrittslinie in „Aktuelle Wiedergabe“ – und sonst beim Zeigen auf die Linie – wie laut der Titel verläuft. Erscheint, sobald der Titel heruntergeladen ist.
 settings-quality-badge = Qualität neben dem Titelnamen
 settings-quality-badge-desc = Zeigt das Audioqualitäts-Abzeichen neben dem Titelnamen statt in der Kopfzeile von Aktuelle Wiedergabe.
 settings-centered-search-bar = Zentrierte Suchleiste

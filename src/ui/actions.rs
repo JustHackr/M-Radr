@@ -148,7 +148,11 @@ impl App {
                 self.queue_list = self.page_queue_list();
                 self.played_search = None;
                 self.played_radio = None;
-                self.play_page(tracks, Self::play_shuffled);
+                if !self.shuffle_albums && matches!(self.queue_source, Some(Target::Album(_))) {
+                    self.play_page(tracks, |app, tracks, fill| app.play_list_filling(tracks, 0, fill));
+                } else {
+                    self.play_page(tracks, Self::play_shuffled);
+                }
             }
             Action::ShuffleWithMode(tracks, smart) => {
                 self.smart_shuffle = smart && self.smart_shuffle_enabled;
@@ -156,7 +160,12 @@ impl App {
                 self.queue_list = self.page_queue_list();
                 self.played_search = None;
                 self.played_radio = None;
-                self.play_page(tracks, Self::play_shuffled);
+                if !self.shuffle_albums && matches!(self.queue_source, Some(Target::Album(_))) {
+                    self.smart_shuffle = false;
+                    self.play_page(tracks, |app, tracks, fill| app.play_list_filling(tracks, 0, fill));
+                } else {
+                    self.play_page(tracks, Self::play_shuffled);
+                }
             }
             Action::SetShuffleMode(mode) => self.set_shuffle_mode(mode),
             Action::Reshuffle => {
@@ -652,6 +661,58 @@ impl App {
                 }
                 self.home_mood = params.is_some();
                 self.request_home(params);
+            }
+            Action::TogglePlaylistMix(id) => {
+                let tracks = self.lists.get(&id).map(|o| o.c.tracks.clone()).unwrap_or_default();
+                let on = self.mix_store.toggle(&id, &tracks);
+                self.mix_store.save();
+                if on {
+                    self.request_mix_analysis(&tracks);
+                }
+                self.sync_mix_next();
+            }
+            Action::OpenTransitionEditor { playlist_id, index } => {
+                if let Some(tracks) = self.lists.get(&playlist_id).map(|o| &o.c.tracks)
+                    && let (Some(from), Some(to)) = (tracks.get(index).cloned(), tracks.get(index + 1).cloned())
+                {
+                    self.mix_store.sync_transitions(&playlist_id, tracks);
+                    let transition = self
+                        .mix_store
+                        .transition_at(&playlist_id, index)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            crate::mix::TrackTransition::from_preset(
+                                from.id.clone(),
+                                to.id.clone(),
+                                crate::mix::MixPreset::Auto,
+                                self.mix_store.meta(&from.id),
+                                self.mix_store.meta(&to.id),
+                            )
+                        });
+                    self.dialog = Some(Dialog::MixTransition(super::mix_editor::TransitionEditor::new(
+                        playlist_id,
+                        index,
+                        from,
+                        to,
+                        transition,
+                    )));
+                }
+            }
+            Action::UpdateTransition { playlist_id, index, transition } => {
+                self.mix_store.update_transition(&playlist_id, index, transition);
+                self.mix_store.save();
+                self.sync_mix_next();
+            }
+            Action::PreviewTransition { from, to, transition } => {
+                let seq = self.audio.status.preview_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                let spec = crate::audio::MixSpec {
+                    overlap_ms: transition.overlap_ms,
+                    outro_cue_ms: transition.outro_cue_ms,
+                    intro_cue_ms: transition.intro_cue_ms,
+                    out_curves: transition.out_curves,
+                    in_curves: transition.in_curves,
+                };
+                self.backend.request(Req::PreviewTransition { seq, from, to, spec });
             }
             Action::OpenNowPlaying(open) => {
                 if self.current().is_some() {

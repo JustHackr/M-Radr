@@ -75,9 +75,13 @@ impl App {
                 // again after the seek back). Missed, `Finished` goes back.
                 AudioEvent::Ending { generation } if generation == self.generation && !self.jam.guest() && self.sleep != Some(Sleep::SongEnd) && self.ab_stretch().is_some() => {}
                 AudioEvent::Ending { generation } if generation == self.generation && !self.jam.guest() && self.sleep != Some(Sleep::SongEnd) => {
+                    let mix_tr = self.active_mix_transition().cloned();
+                    self.mix_handoff = mix_tr.is_some();
+                    self.mix_intro_cue = mix_tr.map(|t| Duration::from_millis(t.intro_cue_ms.into()));
                     self.handoff = true;
                     self.go_on_from_end();
                     self.handoff = false;
+                    self.mix_handoff = false;
                 }
                 AudioEvent::Ending { .. } => {}
                 AudioEvent::PrepareNext { generation } => self.stage_next(generation),
@@ -456,9 +460,24 @@ impl App {
                 if self.page_list() == Some(id.as_str()) && rows(&*self) != before {
                     self.selection.clear();
                 }
+                if self.mix_store.is_enabled(&id)
+                    && let Some(tracks) = self.lists.get(&id).map(|o| o.c.tracks.clone())
+                {
+                    self.mix_store.sync_transitions(&id, &tracks);
+                    self.request_mix_analysis(&tracks);
+                    self.sync_mix_next();
+                }
             }
             Resp::CollectionMore { id, load, tracks, set_ids, more, failed } => {
+                let mix_id = id.clone();
                 self.collection_more(id, load, tracks, set_ids, more, failed);
+                if self.mix_store.is_enabled(&mix_id)
+                    && let Some(all_tracks) = self.lists.get(&mix_id).map(|o| o.c.tracks.clone())
+                {
+                    self.mix_store.sync_transitions(&mix_id, &all_tracks);
+                    self.request_mix_analysis(&all_tracks);
+                    self.sync_mix_next();
+                }
             }
             Resp::Artist(mut a) => {
                 // A slow answer for an artist left meanwhile doesn't replace the one on screen.
@@ -713,6 +732,16 @@ impl App {
                 }
                 Err(e) => log::debug!("waveform {video_id}: {e}"),
             },
+            Resp::TrackAnalysis { video_id, meta } => {
+                self.mix_store.insert_meta(video_id.clone(), meta);
+                if let Some(id) = self.page_list().map(str::to_owned)
+                    && self.mix_store.is_enabled(&id)
+                    && let Some(tracks) = self.lists.get(&id).map(|o| o.c.tracks.clone())
+                {
+                    self.mix_store.sync_transitions(&id, &tracks);
+                }
+                self.sync_mix_next();
+            }
             Resp::LyricsExtras { video_id, source, asked_target, target, extras, generation } => {
                 // The lyrics may have been picked anew (or reset) while this was on its
                 // way, so an answer about the ones shown before is dropped.
@@ -828,7 +857,7 @@ impl App {
                 if let Some((p, shuffled)) = &self.play_pending
                     && *p == target
                 {
-                    let shuffled = *shuffled;
+                    let shuffled = *shuffled && (self.shuffle_albums || !matches!(target, Target::Album(_)));
                     self.played_title = Some((target.clone(), title));
                     self.queue_list = super::queue::QueueList::of(&target);
                     self.queue_source = Some(target);

@@ -375,7 +375,6 @@ settings-accent-coloured-controls-desc = כפתור ההפעלה ומחוון ע
 settings-always-show-seek-knob = הצגת ידית הניווט תמיד
 settings-always-show-seek-knob-desc = הידית בקו ההתקדמות נשארת גלויה, לא רק כשמצביעים עליה, בערכות נושא שיש בהן ידית כזו.
 settings-waveform-seek-bar = סרגל התקדמות עם צורת גל
-settings-waveform-seek-bar-desc = ראה את עוצמת השיר לאורכו מעל קו ההתקדמות ב״מתנגן עכשיו״, ובמקומות אחרים בהצבעה על הקו. מופיע לאחר שהשיר הורד.
 settings-quality-badge = איכות ליד שם השיר
 settings-quality-badge-desc = מציג את תג איכות השמע ליד שם השיר במקום בכותרת של מתנגן עכשיו.
 settings-centered-search-bar = שורת חיפוש במרכז

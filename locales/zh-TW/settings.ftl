@@ -374,7 +374,6 @@ settings-accent-coloured-controls-desc = 播放鍵和音量滑桿用強調色，
 settings-always-show-seek-knob = 永遠顯示進度把手
 settings-always-show-seek-knob-desc = 進度線上的圓點一直留著，不只停在上面時才出現（有把手的主題才有效）。
 settings-waveform-seek-bar = 波形進度條
-settings-waveform-seek-bar-desc = 看得到整首歌各處的音量大小：正在播放的進度線上會有，滑鼠停在其他進度線上時也會出現。歌曲下載後才顯示。
 settings-quality-badge = 歌名旁顯示音質
 settings-quality-badge-desc = 把音質標籤顯示在歌名旁，而不是「正在播放」的標頭裡。
 settings-centered-search-bar = 置中搜尋列

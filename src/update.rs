@@ -60,9 +60,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
-const ALL_RELEASES: &str = "https://api.github.com/repos/grapedjuice/aeri/releases";
-const BY_TAG: &str = "https://api.github.com/repos/grapedjuice/aeri/releases/tags/v";
-pub const RELEASES: &str = "https://github.com/grapedjuice/aeri/releases";
+const ALL_RELEASES: &str = "https://api.github.com/repos/JustHackr/M-Radr/releases";
+const BY_TAG: &str = "https://api.github.com/repos/JustHackr/M-Radr/releases/tags/v";
+pub const RELEASES: &str = "https://github.com/JustHackr/M-Radr/releases";
 
 /// The first argument of the staged helper (see [`apply_main`]).
 const APPLY_FLAG: &str = "--apply-update";
@@ -313,7 +313,7 @@ pub(crate) fn bundle_of(exe: &Path) -> Option<&Path> {
 /// What a release's files start with: the app's name, and the one it had before, which is
 /// all that releases from then have. Copies from then look for the old one, so each file
 /// is published under both (.github/scripts/release-files.sh).
-const ASSET_APPS: [&str; 2] = ["aeri", "ytm-rs"];
+const ASSET_APPS: [&str; 3] = ["m-radr", "aeri", "ytm-rs"];
 
 /// How this copy was installed, which decides the file it updates from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1133,7 +1133,7 @@ fn rate_limit_wait(status: reqwest::StatusCode, headers: &reqwest::header::Heade
 }
 
 fn client() -> anyhow::Result<reqwest::Client> {
-    Ok(crate::proxy::apply(reqwest::Client::builder()).user_agent(concat!("Aeri/", env!("CARGO_PKG_VERSION"))).connect_timeout(std::time::Duration::from_secs(10)).read_timeout(std::time::Duration::from_secs(30)).build()?)
+    Ok(crate::proxy::apply(reqwest::Client::builder()).user_agent(concat!("M-Radr/", env!("CARGO_PKG_VERSION"))).connect_timeout(std::time::Duration::from_secs(10)).read_timeout(std::time::Duration::from_secs(30)).build()?)
 }
 
 #[cfg(test)]
@@ -1262,14 +1262,18 @@ name=io.github.grapedjuice.ytm-rs
         let old: Vec<&str> = OLD_NAMES.iter().flat_map(|n| [n.3, n.4]).collect();
         let new: Vec<String> = old.iter().map(|n| n.replacen("ytm-rs", "aeri", 1)).collect();
         let new: Vec<&str> = new.iter().map(String::as_str).collect();
+        let mradr: Vec<String> = old.iter().map(|n| n.replacen("ytm-rs", "m-radr", 1)).collect();
+        let mradr_ref: Vec<&str> = mradr.iter().map(String::as_str).collect();
         let (before, both) = (release(&old), release(&[old.clone(), new.clone()].concat()));
-        assert_eq!(ASSET_APPS, ["aeri", "ytm-rs"]);
+        let with_mradr = release(&[old.clone(), new.clone(), mradr_ref].concat());
+        assert_eq!(ASSET_APPS, ["m-radr", "aeri", "ytm-rs"]);
         for (kind, os, arch, stable, nightly) in OLD_NAMES {
             for (version, name) in [("0.4.1", stable), ("0.4.1-nightly.20261126", nightly)] {
                 let found = |r: &serde_json::Value| find_asset(r, kind, version, os, arch).map(|a| a["name"].as_str().unwrap().to_owned());
                 assert_eq!(found(&before).as_deref(), Some(name));
                 assert_eq!(found(&both), Some(name.replacen("ytm-rs", "aeri", 1)));
                 assert_eq!(found(&release(&new)), Some(name.replacen("ytm-rs", "aeri", 1)));
+                assert_eq!(found(&with_mradr), Some(name.replacen("ytm-rs", "m-radr", 1)));
                 // Never another kind's, nor another version's.
                 let others: Vec<&str> = old.iter().copied().filter(|n| *n != name).collect();
                 assert_eq!(found(&release(&others)), None);

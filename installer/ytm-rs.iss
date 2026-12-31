@@ -1,15 +1,15 @@
-; Inno Setup script for Aeri. The app was called ytm-rs before: its exe, its folder in
-; %APPDATA% and this script keep that name.
+; Inno Setup script for M-Radr (fork of Aeri). The exe keeps the binary name ytm-rs.exe
+; for compatibility.
 ; Build: cargo build --release, then
 ;   iscc installer\ytm-rs.iss
-; Output: installer\Output\aeri-setup-<version>.exe
+; Output: installer\Output\m-radr-setup-<version>.exe
 ; ARM64: cargo build --release --target aarch64-pc-windows-msvc, then
-;   iscc /DArm64 installer\ytm-rs.iss  ->  aeri-setup-<version>-arm64.exe
+;   iscc /DArm64 installer\ytm-rs.iss  ->  m-radr-setup-<version>-arm64.exe
 
-#define AppName "Aeri"
+#define AppName "M-Radr"
 ; A nightly build passes its own: iscc /DAppVersion=0.2.34-nightly.20261110
 #ifndef AppVersion
-  #define AppVersion "0.5.2"
+  #define AppVersion "0.5.3"
 #endif
 #define AppExe "ytm-rs.exe"
 #ifdef Arm64
@@ -23,12 +23,12 @@
 #endif
 
 [Setup]
-AppId={{6E0B7C4A-2D1F-4C8E-9B3A-7F5D1E2A9C40}
+AppId={{8F3D2A19-4C7E-4B11-9D2F-5A18C3E6B402}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=grapedjuice
-AppPublisherURL=https://aerimusic.app
-AppSupportURL=https://github.com/grapedjuice/aeri/issues
+AppPublisher=JustHackr
+AppPublisherURL=https://github.com/JustHackr/M-Radr
+AppSupportURL=https://github.com/JustHackr/M-Radr/issues
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -40,7 +40,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed={#Arch}
 ArchitecturesInstallIn64BitMode={#Arch}
 MinVersion=10.0
-OutputBaseFilename=aeri-setup-{#AppVersion}{#Suffix}
+OutputBaseFilename=m-radr-setup-{#AppVersion}{#Suffix}
 Compression=lzma2/ultra
 SolidCompression=yes
 WizardStyle=modern
@@ -52,7 +52,7 @@ CloseApplications=yes
 [Messages]
 ; Setup shows this when the processor isn't allowed, and on ARM64 that only happens on an
 ; Intel or AMD PC, where the default "doesn't support this version of Windows" misleads (#117).
-WindowsVersionNotSupported=This is the Aeri installer for Windows on ARM PCs, and this PC has an Intel or AMD processor.%n%nDownload aeri-setup-{#AppVersion}.exe instead, the one without -arm64 in its name.
+WindowsVersionNotSupported=This is the M-Radr installer for Windows on ARM PCs, and this PC has an Intel or AMD processor.%n%nDownload m-radr-setup-{#AppVersion}.exe instead, the one without -arm64 in its name.
 #endif
 
 [Tasks]

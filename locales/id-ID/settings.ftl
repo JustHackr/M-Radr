@@ -372,7 +372,6 @@ settings-accent-coloured-controls-desc = Tombol putar dan slider volume pakai wa
 settings-always-show-seek-knob = Selalu tampilkan seek bar
 settings-always-show-seek-knob-desc = Kenop pada garis progres selalu ditampilkan, bukan hanya saat kursor diarahkan, pada tema yang memiliki kenop.
 settings-waveform-seek-bar = Garis progres gelombang suara
-settings-waveform-seek-bar-desc = Lihat seberapa keras lagu sepanjang jalannya, di atas garis progres di Sedang diputar, dan di tempat lain saat Anda mengarahkan kursor ke garisnya. Muncul setelah lagu diunduh.
 settings-quality-badge = Kualitas di samping judul lagu
 settings-quality-badge-desc = Tampilkan lencana kualitas audio di samping judul lagu, bukan di header Sedang diputar.
 settings-centered-search-bar = Bilah pencarian di tengah

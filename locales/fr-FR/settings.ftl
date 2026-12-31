@@ -373,7 +373,6 @@ settings-accent-coloured-controls-desc = Applique la couleur d’accentuation au
 settings-always-show-seek-knob = Toujours afficher le curseur de lecture
 settings-always-show-seek-knob-desc = Dans les thèmes qui en disposent, le curseur reste visible même sans survoler la barre de progression.
 settings-waveform-seek-bar = Forme d’onde sur la barre de progression
-settings-waveform-seek-bar-desc = Montre le volume du titre du début à la fin, au-dessus de la barre de progression dans Lecture en cours, et ailleurs quand vous survolez la barre. Elle apparaît une fois le titre téléchargé.
 settings-quality-badge = Qualité à côté du titre
 settings-quality-badge-desc = Affiche la pastille de qualité audio à côté du titre au lieu de l’en-tête de Lecture en cours.
 settings-centered-search-bar = Barre de recherche centrée

@@ -66,18 +66,18 @@ cat > "$pkg/DEBIAN/control" <<EOF
 Package: ytm-rs
 Version: $epoch$debver
 Architecture: $arch
-Maintainer: grapedjuice <82706397+grapedjuice@users.noreply.github.com>
+Maintainer: JustHackr <noreply@github.com>
 Installed-Size: $(du -sk "$pkg/usr" | cut -f1)
 Depends: $depends
 Recommends: pulseaudio-utils
 Section: sound
 Priority: optional
-Homepage: https://github.com/grapedjuice/aeri
-Description: Aeri, a native YouTube Music client
- A fast, native YouTube Music client. It used to be called ytm-rs.
+Homepage: https://github.com/JustHackr/M-Radr
+Description: M-Radr, a native YouTube Music client (fork of Aeri)
+ A fast, native YouTube Music client with Playlist Mix mode and 3DS visualizers.
 EOF
 
 mkdir -p "$out"
-deb="$out/aeri_${filever}_$arch.deb"
+deb="$out/m-radr_${filever}_$arch.deb"
 dpkg-deb --build --root-owner-group "$pkg" "$deb"
 echo "Built $deb"

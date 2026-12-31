@@ -68,9 +68,9 @@ Name: ytm-rs
 $epoch
 Version: $rpmver
 Release: 1
-Summary: Aeri, a native YouTube Music client
+Summary: M-Radr, a native YouTube Music client (fork of Aeri)
 License: GPL-3.0-only
-URL: https://github.com/grapedjuice/aeri
+URL: https://github.com/JustHackr/M-Radr
 Requires: libxkbcommon.so.0()(64bit) libxkbcommon-x11.so.0()(64bit) libwayland-client.so.0()(64bit) libwayland-egl.so.1()(64bit) libEGL.so.1()(64bit)
 Requires: (gstreamer1-plugins-good%{_isa} or gstreamer-plugins-good%{_isa})
 Requires: desktop-file-utils
@@ -91,6 +91,6 @@ cp -a "$pkg/." %{buildroot}/
 EOF
 
 rpmbuild -bb --quiet --define "_topdir $work/rpmbuild" "$work/ytm-rs.spec"
-rpm="$out/aeri-$filever-1.$arch.rpm"
+rpm="$out/m-radr-$filever-1.$arch.rpm"
 cp "$work"/rpmbuild/RPMS/"$arch"/*.rpm "$rpm"
 echo "Built $rpm"

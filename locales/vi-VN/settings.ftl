@@ -371,7 +371,6 @@ settings-accent-coloured-controls-desc = Nút phát và thanh trượt âm lư�
 settings-always-show-seek-knob = Luôn hiển thị núm tìm kiếm
 settings-always-show-seek-knob-desc = Núm trên dòng tiến trình vẫn giữ nguyên, không chỉ khi bạn trỏ vào nó, trong các chủ đề có một nút này.
 settings-waveform-seek-bar = Thanh tua dạng sóng âm
-settings-waveform-seek-bar-desc = Xem độ lớn của bài hát xuyên suốt trên thanh tiến trình ở màn hình Đang phát, và ở nơi khác khi bạn trỏ chuột vào thanh. Hiển thị sau khi bài hát đã tải xuống.
 settings-quality-badge = Chất lượng bên cạnh tên bài hát
 settings-quality-badge-desc = Hiển thị nhãn chất lượng âm thanh bên cạnh tên bài hát thay vì trên tiêu đề Đang phát.
 settings-centered-search-bar = Thanh tìm kiếm căn giữa

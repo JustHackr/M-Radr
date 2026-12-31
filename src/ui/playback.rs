@@ -463,9 +463,17 @@ impl App {
         let hidden = tracks.get(start).is_some_and(|e| self.hide_explicit && e.track.explicit);
         let queued = super::jam::to_come(self);
         let kept = self.queued_to_keep();
-        // Shuffle stays on for the next list (#376), but not in someone else's jam, whose
-        // shuffle is the host's.
-        let played = if self.jam.guest() { self.queue.replace(tracks, start, fill) } else { self.queue.replace_keeping_shuffle(tracks, start, fill) };
+        // Shuffle stays on for the next playlist (#376), but not in someone else's jam (whose
+        // shuffle is the host's) or on albums when "Shuffle albums" is off so albums always play in order.
+        let album_ordered = !self.shuffle_albums && matches!(self.queue_source, Some(crate::model::Target::Album(_)));
+        let played = if self.jam.guest() || album_ordered {
+            if album_ordered {
+                self.smart_shuffle = false;
+            }
+            self.queue.replace(tracks, start, fill)
+        } else {
+            self.queue.replace_keeping_shuffle(tracks, start, fill)
+        };
         if played {
             self.note_hidden_asked();
         }
@@ -1121,7 +1129,8 @@ impl App {
         // A long track picked again picks up where it was left (not in a jam, which plays
         // at the host's position). Come to by Next, the queue or radio, it starts over.
         let resumed = (linked.is_none() && picked && at.is_zero() && report && !swap && !self.jam.active()).then(|| self.resume.at(&track.id)).flatten();
-        let at = resumed.unwrap_or(at);
+        let mix_cue = if at.is_zero() && self.mix_handoff { self.mix_intro_cue.take() } else { None };
+        let at = mix_cue.or(resumed).unwrap_or(at);
         if self.phone_plays() && !self.phone_stays_behind() {
             return self.play_on_phone(linked.unwrap_or(at));
         }
@@ -1175,7 +1184,7 @@ impl App {
         // on); going back or picking a song cuts over. A jam's guest starts the next
         // song where the host is in it, a little past its start, and a song's music video
         // starts where the song does in it.
-        let handoff = self.handoff && joining.is_none() && (from_start || self.jam.guest());
+        let handoff = self.handoff && joining.is_none() && (from_start || self.jam.guest() || self.mix_handoff);
         // `Stop` would end the preview, which is to play on till its song has loaded.
         let carry = matches!(start, Start::Carry(_));
         let carried_before = self.audio.status.carry_gen.swap(if carry { self.generation } else { 0 }, Ordering::AcqRel) != 0;
@@ -1188,8 +1197,11 @@ impl App {
             None if handoff || carry => AudioCmd::Handoff,
             None => AudioCmd::Stop,
         });
-        self.song_sound.crossfading_into = (handoff && self.crossfade).then_some(self.generation);
+        let mix_active = self.mix_handoff;
+        self.mix_handoff = false;
+        self.song_sound.crossfading_into = (handoff && (self.crossfade || mix_active)).then_some(self.generation);
         self.audio.send(AudioCmd::Warm);
+        self.sync_mix_next();
         self.buffering = true;
         self.starting_at = from;
         self.seek_drag = None;
@@ -1300,23 +1312,12 @@ impl App {
         self.heatmaps.get(self.playing_id()?)?.as_ref().filter(|h| h.fits(secs))
     }
 
-    /// Have what plays measured for its seek bars, once a run, if they show that.
-    pub(super) fn request_waveform(&mut self) {
-        if !self.waveform_seek_bar || self.waveform_asked == Some(self.generation) || self.song_lookup() || !self.audio.status.started(self.generation) {
-            return;
-        }
-        let Some(id) = self.playing_id().filter(|id| !self.waveforms.contains_key(*id)).map(str::to_owned) else { return };
-        // A few kB each.
-        if self.waveforms.len() >= 500 {
-            self.waveforms.clear();
-        }
-        self.waveform_asked = Some(self.generation);
-        self.backend.request(Req::Waveform { video_id: id });
-    }
+    /// Track volume waveform seek bar disabled.
+    pub(super) fn request_waveform(&mut self) {}
 
-    /// The shape of what plays, when it's been measured for `secs` of it.
-    pub(super) fn waveform(&self, secs: f32) -> Option<&crate::waveform::Waveform> {
-        self.waveforms.get(self.playing_id()?)?.as_ref().filter(|w| self.waveform_seek_bar && w.fits(secs))
+    /// Track volume waveform seek bar disabled.
+    pub(super) fn waveform(&self, _secs: f32) -> Option<&crate::waveform::Waveform> {
+        None
     }
 
     /// How many people like what plays on YouTube, once known and when not hidden.
@@ -1457,6 +1458,50 @@ impl App {
             self.clear_staged();
         }
         self.audio.set_crossfade(if self.crossfade { self.crossfade_secs } else { 0 });
+        self.sync_mix_next();
+    }
+
+    /// Active playlist `TrackTransition` between the currently playing track and the next track
+    /// in the queue, if the queue is playing a Mix-enabled playlist unshuffled.
+    pub(super) fn active_mix_transition(&self) -> Option<&crate::mix::TrackTransition> {
+        let crate::model::Target::Playlist(id) = self.queue_source.as_ref()? else { return None };
+        if self.queue.shuffled() || self.queue.plays_elsewhere() || self.jam.guest() {
+            return None;
+        }
+        let current = self.current()?;
+        let next = self.queue.upcoming()?;
+        self.mix_store.transition_between(id, &current.id, &next.id)
+    }
+
+    /// Pushes the upcoming `MixSpec` (or `None` when Mix is OFF / unavailable) to the audio thread.
+    pub(super) fn sync_mix_next(&mut self) {
+        let spec = self.active_mix_transition().map(|t| crate::audio::MixSpec {
+            overlap_ms: t.overlap_ms,
+            outro_cue_ms: t.outro_cue_ms,
+            intro_cue_ms: t.intro_cue_ms,
+            out_curves: t.out_curves.clone(),
+            in_curves: t.in_curves.clone(),
+        });
+        if spec.is_some() {
+            self.clear_staged();
+        }
+        self.audio.send(AudioCmd::SetNextMix(spec));
+    }
+
+    /// Requests background BPM/key analysis for tracks missing from `mix_store`.
+    pub(super) fn request_mix_analysis(&mut self, tracks: &[Track]) {
+        let missing: Vec<Track> = tracks
+            .iter()
+            .filter(|t| self.mix_store.meta(&t.id).is_none() && !self.mix_analyzed_asked.contains(&t.id))
+            .cloned()
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        for t in &missing {
+            self.mix_analyzed_asked.insert(t.id.clone());
+        }
+        self.backend.request(Req::AnalyzeMixTracks(missing));
     }
 
     pub(crate) fn set_gapless(&mut self) {
@@ -1478,7 +1523,7 @@ impl App {
 
     /// Stage the next track's decoder ahead of the current song's end for gapless handoff.
     pub(super) fn stage_next(&mut self, after: u64) {
-        if after != self.generation || !self.gapless || self.crossfade || self.jam.guest() || self.is_live() || !self.audio.status.started(after) {
+        if after != self.generation || !self.gapless || self.crossfade || self.active_mix_transition().is_some() || self.jam.guest() || self.is_live() || !self.audio.status.started(after) {
             return;
         }
         // A-B repeat goes back before the end: no next song to fetch on every pass.
@@ -2020,9 +2065,13 @@ impl App {
         if self.ask_phone(crate::aerilink::Cmd::Shuffle) {
             return;
         }
+        let is_album = matches!(&self.queue_source, Some(crate::model::Target::Album(_)));
+        if is_album && !self.shuffle_albums && !self.queue.shuffled() {
+            return self.toast("Albums play in order (enable \"Shuffle albums\" in Playback settings to shuffle)");
+        }
         // An order of the host's own, which By listener would undo.
         self.jam.order = super::jam::Order::Added;
-        let unplayed_only = self.shuffle_unplayed_albums && matches!(&self.queue_source, Some(crate::model::Target::Album(_)));
+        let unplayed_only = self.shuffle_unplayed_albums && is_album;
         self.queue.toggle_shuffle_with_history(unplayed_only);
         self.smart_mix();
         // Waiting at the end for a playlist's next page, with songs after this one now.
@@ -2047,9 +2096,13 @@ impl App {
             }
             return;
         }
+        let is_album = matches!(&self.queue_source, Some(crate::model::Target::Album(_)));
+        if is_album && !self.shuffle_albums && want_shuffled {
+            return self.toast("Albums play in order (enable \"Shuffle albums\" in Playback settings to shuffle)");
+        }
         // An order of the host's own, which By listener would undo.
         self.jam.order = super::jam::Order::Added;
-        let unplayed_only = self.shuffle_unplayed_albums && matches!(&self.queue_source, Some(crate::model::Target::Album(_)));
+        let unplayed_only = self.shuffle_unplayed_albums && is_album;
         let mode = if mode == super::ShuffleState::Smart && !self.smart_shuffle_enabled {
             super::ShuffleState::On
         } else {

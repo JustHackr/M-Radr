@@ -213,8 +213,8 @@ fn tooltip_song(song: &str) -> String {
 /// 127 characters (UTF-16 ones), so a long one ends in "…" there instead.
 #[cfg(any(not(target_os = "linux"), test))]
 fn tooltip(song: Option<&str>) -> String {
-    let Some(song) = song else { return "Aeri".to_owned() };
-    cut(&format!("Aeri\n{song}"), 127, |g| g.encode_utf16().count())
+    let Some(song) = song else { return "M-Radr".to_owned() };
+    cut(&format!("M-Radr\n{song}"), 127, |g| g.encode_utf16().count())
 }
 
 /// The song line at the top of the menu. The menu is as wide as its widest item, so a
@@ -434,7 +434,7 @@ mod desktop {
         let (w, h) = png.dimensions();
         let icon = TrayIconBuilder::new()
             .with_icon(tray_icon::Icon::from_rgba(png.clone().into_raw(), w, h)?)
-            .with_tooltip("Aeri")
+            .with_tooltip("M-Radr")
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .build()?;
@@ -559,7 +559,7 @@ impl ksni::Tray for LinuxTray {
     }
 
     fn title(&self) -> String {
-        "Aeri".to_owned()
+        "M-Radr".to_owned()
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -568,7 +568,7 @@ impl ksni::Tray for LinuxTray {
 
     fn tool_tip(&self) -> ksni::ToolTip {
         ksni::ToolTip {
-            title: "Aeri".to_owned(),
+            title: "M-Radr".to_owned(),
             description: self.now.song.as_deref().map(tooltip_song).unwrap_or_default(),
             ..Default::default()
         }
@@ -662,15 +662,15 @@ mod tests {
 
     #[test]
     fn tooltip_fits_windows() {
-        assert_eq!(tooltip(None), "Aeri");
-        assert_eq!(tooltip(Some("Song — Artist")), "Aeri\nSong — Artist");
+        assert_eq!(tooltip(None), "M-Radr");
+        assert_eq!(tooltip(Some("Song — Artist")), "M-Radr\nSong — Artist");
         // Just fits under the name and its line break: left as it is.
-        let fits = "a".repeat(127 - 5);
-        assert_eq!(tooltip(Some(&fits)), format!("Aeri\n{fits}"));
-        assert_eq!(tooltip(Some(&"a".repeat(200))), format!("Aeri\n{}…", "a".repeat(121)));
+        let fits = "a".repeat(127 - 7);
+        assert_eq!(tooltip(Some(&fits)), format!("M-Radr\n{fits}"));
+        assert_eq!(tooltip(Some(&"a".repeat(200))), format!("M-Radr\n{}…", "a".repeat(119)));
         // Cut between characters, never inside one (an emoji is two UTF-16 ones).
         let emoji = tooltip(Some(&"😀".repeat(100)));
-        assert_eq!(emoji, format!("Aeri\n{}…", "😀".repeat(60)));
+        assert_eq!(emoji, format!("M-Radr\n{}…", "😀".repeat(59)));
         assert!(emoji.encode_utf16().count() <= 127);
     }
 
@@ -699,7 +699,7 @@ mod tests {
     fn linux_tooltip_has_the_name_once_and_the_song_as_written() {
         use ksni::Tray as _;
         let mut tray = LinuxTray::new(image::RgbaImage::new(1, 1), Default::default(), || {}, |_| {});
-        assert_eq!((tray.tool_tip().title.as_str(), tray.tool_tip().description.as_str()), ("Aeri", ""));
+        assert_eq!((tray.tool_tip().title.as_str(), tray.tool_tip().description.as_str()), ("M-Radr", ""));
         tray.now.song = Some("This & That — Artist".to_owned());
         assert_eq!(tray.tool_tip().description, "This & That — Artist");
         tray.now.song = Some("<b>This</b> & That — Artist".to_owned());

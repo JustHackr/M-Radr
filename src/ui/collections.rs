@@ -344,11 +344,13 @@ impl App {
     pub(super) fn play_opened(&mut self, id: String, shuffled: bool) {
         let Some(o) = self.opened(&id).filter(|o| !o.c.tracks.is_empty()) else { return };
         let tracks = o.c.tracks.clone();
+        let is_album = o.c.is_album;
         let fill = self.receiving(&id).then(|| QueueFill { id: id.clone(), load: o.load, ran_out: false });
-        let target = if o.c.is_album { Target::Album(id) } else { Target::Playlist(id) };
+        let target = if is_album { Target::Album(id) } else { Target::Playlist(id) };
         self.queue_list = QueueList::of(&target);
         self.queue_source = Some(target);
         self.played_radio = None;
+        let shuffled = shuffled && (self.shuffle_albums || !is_album);
         let tracks = self.listed(tracks);
         if shuffled {
             self.play_shuffled(tracks, fill);

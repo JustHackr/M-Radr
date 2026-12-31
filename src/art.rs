@@ -44,6 +44,8 @@ pub struct Art {
     /// highlights). A greyscale cover gets a neutral grey instead, so the UI never
     /// wears a hue the sleeve doesn't have.
     pub accent: Color32,
+    /// Top 3 dominant readable colours extracted from the cover for audio visualizers.
+    pub palette: [Color32; 3],
     /// How bright the cover is overall, 0..1.
     pub brightness: f32,
 }
@@ -191,7 +193,7 @@ fn backdrop(mut px: Vec<[f32; 3]>, look: &Look) -> Art {
         px = box_blur(&px, SIZE as usize, 6);
     }
     let rgba = px.iter().flat_map(|p| [linear_to_srgb(p[0]), linear_to_srgb(p[1]), linear_to_srgb(p[2]), 255]).collect();
-    Art { rgba, accent: readable(look.accent), brightness }
+    Art { rgba, accent: readable(look.accent), palette: look.palette, brightness }
 }
 
 fn srgb_to_linear(v: f32) -> f32 {
@@ -235,7 +237,7 @@ pub fn from_frame(frame: &egui::ColorImage) -> Option<Art> {
         px = box_blur(&px, n, 4);
     }
     let rgba = px.iter().flat_map(|p| [p[0] as u8, p[1] as u8, p[2] as u8, 255]).collect();
-    Some(Art { rgba, accent: Color32::WHITE, brightness })
+    Some(Art { rgba, accent: Color32::WHITE, palette: [Color32::WHITE, Color32::from_gray(200), Color32::from_gray(145)], brightness })
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -362,6 +364,7 @@ mod blur_tests {
 /// keeps a greyscale backdrop.
 struct Look {
     accent: Color32,
+    palette: [Color32; 3],
     colour: f32,
 }
 
@@ -435,20 +438,11 @@ fn analyse(img: &image::RgbImage) -> Look {
     let centred = |&i: &usize| bins[i][3] * 4.0 >= group(i)[3];
     let vivid = (0..HUE_BINS).filter(centred).map(group).filter(|g| g[4] / n >= VIVID_SHARE).max_by(|a, b| a[3].total_cmp(&b[3]));
     let accent = if let Some(v) = vivid {
-        // A bright vivid area the sleeve really shows: the score-weighted colour of
-        // its strongest hue, lifted for the UI. Full strength, whatever the cover's
-        // overall greyness — this is the sleeve's identity, not its cast.
         lift([v[0] / v[3] * 255.0, v[1] / v[3] * 255.0, v[2] / v[3] * 255.0], 3.5)
     } else if colour <= 0.0 {
         Color32::from_gray(neutral as u8)
     } else {
-        // Colourful overall but nothing bright and vivid to point at (a deep navy
-        // sleeve, say): the mean, lifted gently. Amplifying a dark mean without
-        // bound is the other way a whisper of colour became a bright wash.
         let mut c = lift([mean[0] * 255.0, mean[1] * 255.0, mean[2] * 255.0], 3.0);
-        // The hue here is a wash, not a choice, so fade it toward the greyscale
-        // accent as the colour drains: the boundary to greyscale is a fade, not a
-        // cliff (fading to its own grey left a dim, hard-to-read accent there).
         let keep = (colour * 2.0).min(1.0);
         if keep < 1.0 {
             let fade = |v: u8| (neutral + (f32::from(v) - neutral) * keep) as u8;
@@ -456,7 +450,50 @@ fn analyse(img: &image::RgbImage) -> Look {
         }
         c
     };
-    Look { accent, colour }
+    let palette = extract_palette(&bins, n, readable(accent), mean, colour);
+    Look { accent, palette, colour }
+}
+
+fn extract_palette(bins: &[[f32; 5]; HUE_BINS], n: f32, primary: Color32, mean: [f32; 3], colour: f32) -> [Color32; 3] {
+    let mut ranked: Vec<(usize, [f32; 5])> = bins.iter().copied().enumerate().filter(|(_, b)| b[4] / n >= 0.004 && b[3] > 0.0).collect();
+    ranked.sort_by(|a, b| b.1[3].total_cmp(&a.1[3]));
+    let mut chosen_bins: Vec<usize> = Vec::new();
+    let mut colors = Vec::with_capacity(3);
+    colors.push(primary);
+    if let Some((top_bin, _)) = ranked.first() {
+        chosen_bins.push(*top_bin);
+    }
+    for (idx, bin) in &ranked {
+        if colors.len() >= 3 {
+            break;
+        }
+        let far = chosen_bins.iter().all(|&b| {
+            let d = (*idx as i32 - b as i32).abs();
+            d.min(HUE_BINS as i32 - d) >= 2
+        });
+        if far {
+            let col = readable(lift([bin[0] / bin[3] * 255.0, bin[1] / bin[3] * 255.0, bin[2] / bin[3] * 255.0], 3.2));
+            colors.push(col);
+            chosen_bins.push(*idx);
+        }
+    }
+    if colors.len() < 3 && colour > 0.05 {
+        let base_mean = readable(lift([mean[0] * 255.0, mean[1] * 255.0, mean[2] * 255.0], 2.8));
+        if colors.iter().all(|&c| c != base_mean) {
+            colors.push(base_mean);
+        }
+    }
+    while colors.len() < 3 {
+        let slot = colors.len();
+        let shift = |v: u8, s: f32| (f32::from(v) * s).clamp(24.0, 255.0) as u8;
+        let derived = if slot == 1 {
+            Color32::from_rgb(shift(primary.b(), 0.95), shift(primary.r(), 0.85), shift(primary.g(), 1.05))
+        } else {
+            Color32::from_rgb(shift(primary.g(), 0.9), shift(primary.b(), 1.05), shift(primary.r(), 0.9))
+        };
+        colors.push(derived);
+    }
+    [colors[0], colors[1], colors[2]]
 }
 
 /// Which of [`HUE_BINS`] equal hue sectors a pixel with chroma (`max > min`) falls in.
@@ -505,7 +542,12 @@ pub fn idle() -> Art {
             rgba.extend_from_slice(&[r as u8, g as u8, b as u8, 255]);
         }
     }
-    Art { rgba, accent: crate::theme::RED, brightness: 0.0 }
+    Art {
+        rgba,
+        accent: crate::theme::RED,
+        palette: [crate::theme::RED, Color32::from_rgb(138, 92, 246), Color32::from_rgb(56, 189, 248)],
+        brightness: 0.0,
+    }
 }
 
 /// Below this, a background behind white text is left as the theme has it.
@@ -536,7 +578,7 @@ mod tests {
     /// that reads the same.
     #[test]
     fn a_backdrop_s_light_is_its_lighter_parts() {
-        let art = |px: Vec<[u8; 4]>| Art { rgba: px.concat(), accent: Color32::WHITE, brightness: 0.0 };
+        let art = |px: Vec<[u8; 4]>| Art { rgba: px.concat(), accent: Color32::WHITE, palette: [Color32::WHITE; 3], brightness: 0.0 };
         let mut px = vec![[20, 20, 20, 255]; 80];
         px.extend([[90, 90, 90, 255]; 20]);
         assert!((art(px).light() - 90.0 / 255.0).abs() < 0.005);

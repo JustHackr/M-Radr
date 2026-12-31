@@ -2537,6 +2537,8 @@ pub struct RowOpts {
     /// Settings › Appearance › Artist column in song lists: on a wide row, the artists in a
     /// column of their own instead of under the title.
     pub artist_col: bool,
+    /// Playlist Mix mode track badge: `(bpm, key_label)`. `None` when Mix mode is OFF.
+    pub mix_badge: Option<(Option<f32>, Option<String>)>,
 }
 
 /// Where a song row's text columns go, from the left of its text (`x`) over `avail` points.
@@ -2612,6 +2614,38 @@ pub fn visible_rows_gap(ui: &mut Ui, n: usize, after: usize, gap: f32, mut row: 
     ui.add_space((n - last) as f32 * h + if last <= after { gap } else { 0.0 });
 }
 
+/// Virtualized song rows with a uniform `between_h`-tall gap widget between each adjacent pair.
+pub fn visible_rows_interleaved(
+    ui: &mut Ui,
+    n: usize,
+    between_h: f32,
+    mut row: impl FnMut(&mut Ui, usize),
+    mut between: impl FnMut(&mut Ui, usize),
+) {
+    if n == 0 {
+        return;
+    }
+    let h = row_height(ui);
+    let between_stride = between_h + ui.spacing().item_spacing.y;
+    let step = h + between_stride;
+    let top = ui.cursor().top();
+    let clip = ui.clip_rect();
+    let first = (((clip.top() - top) / step).floor().max(0.0) as usize).min(n);
+    let last = (((clip.bottom() - top) / step).ceil().max(0.0) as usize + 1).clamp(first, n);
+    ui.add_space(first as f32 * step);
+    for i in first..last {
+        ui.push_id(i, |ui| row(ui, i));
+        if i + 1 < n {
+            ui.push_id(("between", i), |ui| between(ui, i));
+        }
+    }
+    let tail_rows = n - last;
+    let tail_space = (tail_rows as f32 * step - if last == n { between_stride } else { 0.0 }).max(0.0);
+    if tail_space > 0.0 {
+        ui.add_space(tail_space);
+    }
+}
+
 fn double_click_id() -> egui::Id {
     egui::Id::unique("double-click-to-play")
 }
@@ -2653,9 +2687,15 @@ pub fn scroll_to_song_consumed(ctx: &egui::Context) -> bool {
 
 /// Scroll a virtualized list (`visible_rows`) to row `index` and consume the pending target.
 pub fn try_scroll_to_list_index(ui: &mut Ui, top: f32, index: usize) {
+    try_scroll_to_list_index_stride(ui, top, index, 0.0);
+}
+
+/// Like `try_scroll_to_list_index`, accounting for uniform `between_stride` space between rows.
+pub fn try_scroll_to_list_index_stride(ui: &mut Ui, top: f32, index: usize, between_stride: f32) {
     ui.ctx().data_mut(|d| d.remove_temp::<String>(scroll_to_song_id()));
     let h = row_height(ui);
-    let rect = Rect::from_min_size(pos2(ui.cursor().left(), top + index as f32 * h), vec2(ui.available_width(), h));
+    let step = h + between_stride;
+    let rect = Rect::from_min_size(pos2(ui.cursor().left(), top + index as f32 * step), vec2(ui.available_width(), h));
     ui.scroll_to_rect(rect, Some(egui::Align::Center));
 }
 
@@ -2982,7 +3022,9 @@ pub fn track_row_with_artist_links(ui: &mut Ui, t: &Track, o: &RowOpts, video_id
     }
     let right = rect.right() - 41.0 - rl.pad;
     let dim = theme::with_alpha(theme::text_dim(), rl.byline_alpha * opacity);
-    let text_right = right - dur_w - rating_w;
+    let badge_w = if o.mix_badge.is_some() { 118.0 } else { 0.0 };
+    let rating_left = right - dur_w - rating_w;
+    let text_right = rating_left - badge_w;
     let avail = text_right - x;
     // An album's own artists are left out, so those rows keep the usual columns.
     let RowColumns { title_w, artist_x, album_x, plays_x } = row_columns(x, avail, o.show_album, o.plays_col, o.artist_col && !o.album_artists);
@@ -3070,7 +3112,7 @@ pub fn track_row_with_artist_links(ui: &mut Ui, t: &Track, o: &RowOpts, video_id
             SongRating::Dislike => crate::tr!("ui-remove-dislike"),
             SongRating::Indifferent => crate::tr!("ui-like-song"),
         };
-        let slot = Rect::from_center_size(pos2(text_right + rating_w / 2.0, cy), Vec2::splat(26.0));
+        let slot = Rect::from_center_size(pos2(rating_left + rating_w / 2.0, cy), Vec2::splat(26.0));
         let button = named(ui.interact(slot, base.id.with(("rating", label)), Sense::click()), label)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let gesture = super::ratings::like_gesture(ui, &button, super::ratings::rating_id(t), rating == SongRating::Like, None);
@@ -3128,6 +3170,18 @@ pub fn track_row_with_artist_links(ui: &mut Ui, t: &Track, o: &RowOpts, video_id
                 digits_at(ui, pos2(right, cy), &super::fmt_time(d), theme::regular(13.0), dim);
             }
         }
+    }
+    if let Some((bpm, key)) = &o.mix_badge {
+        let bx = text_right + 4.0;
+        let bpm_text = bpm.map_or_else(|| "… BPM".to_owned(), |b| format!("{b:.0} BPM"));
+        let bpm_rect = Rect::from_min_size(pos2(bx, cy - 10.0), vec2(58.0, 20.0));
+        ui.painter().rect_filled(bpm_rect, 10.0, theme::glass(0.09));
+        ui.painter().text(bpm_rect.center(), Align2::CENTER_CENTER, bpm_text, theme::semibold(11.0), theme::with_alpha(theme::text_dim(), opacity));
+
+        let key_text = key.as_deref().unwrap_or("—");
+        let key_rect = Rect::from_min_size(pos2(bx + 62.0, cy - 10.0), vec2(44.0, 20.0));
+        ui.painter().rect_filled(key_rect, 10.0, theme::with_alpha(o.accent, 0.16));
+        ui.painter().text(key_rect.center(), Align2::CENTER_CENTER, key_text, theme::semibold(11.0), theme::with_alpha(o.accent, opacity));
     }
     let more_rect = Rect::from_center_size(pos2(rect.right() - 20.0, cy), Vec2::splat(30.0));
     // Hidden at rest in some themes, not gone: it's there on hover, and right click opens the same menu.
@@ -5529,6 +5583,7 @@ mod double_click_tests {
             replays: false,
             hidden: false,
             artist_col: false,
+            mix_badge: None,
         }
     }
 

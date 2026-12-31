@@ -373,7 +373,6 @@ settings-accent-coloured-controls-desc = 진행 라인과 같은 강조 색상�
 settings-always-show-seek-knob = 항상 탐색 노브 표시
 settings-always-show-seek-knob-desc = 진행률 표시줄의 손잡이는 포인터를 가리킬 때뿐만 아니라 진행률 표시줄이 있는 테마에서도 계속 켜져 있습니다.
 settings-waveform-seek-bar = 파형 탐색 막대
-settings-waveform-seek-bar-desc = 지금 재생 중 화면의 진행 표시줄 위와 다른 화면에서 표시줄에 마우스를 올릴 때 곡의 음량 파형을 보여줍니다. 곡이 다운로드되면 표시됩니다.
 settings-quality-badge = 곡 이름 옆에 음질 표시
 settings-quality-badge-desc = 지금 재생 중 헤더 대신 곡 제목 옆에 음질 배지를 표시합니다.
 settings-centered-search-bar = 가운데 정렬된 검색창

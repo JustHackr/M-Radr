@@ -20,7 +20,7 @@ pub const MAX_BYTES: u64 = 1 << 20;
 /// The preferences a settings file holds, by their key in the app's saved settings.
 pub const KEYS: &[&str] = &[
     // Playback
-    "autoplay", "double_click_to_play", "queue_up_next", "keep_queued_on_play", "hide_disconnected_outputs", "smart_shuffle", "smart_shuffle_enabled", "smart_shuffle_every", "shuffle_mode", "shuffle_unplayed_albums", "normalize", "log_volume", "volume_step", "pause_fade", "skip_silence",
+    "autoplay", "double_click_to_play", "queue_up_next", "keep_queued_on_play", "hide_disconnected_outputs", "smart_shuffle", "smart_shuffle_enabled", "smart_shuffle_every", "shuffle_mode", "shuffle_albums", "shuffle_unplayed_albums", "normalize", "log_volume", "volume_step", "pause_fade", "skip_silence",
     "pick_up_queue", "resume_on_open", "keep_screen_on", "high_quality", "backup_stream", "music_premium", "play_songs", "show_video", "video_quality",
     "video_fill", "ambient_light", "animated_covers", "sponsorblock", "gapless", "crossfade", "crossfade_secs", "crossfade_style",
     "crossfade_skips", "eq", "eq_gains", "eq_no_clip", "crossfeed", "mono", "balance", "tempo", "podcast_speed", "keep_pitch", "reverb_room", "sing_on", "sing_level", "sing_model",
@@ -36,7 +36,7 @@ pub const KEYS: &[&str] = &[
     "audio_cache", "audio_cache_gb", "listening_history",
     // Look
     "language", "appearance", "custom_accent", "theme", "font", "accent_controls", "anim_bg", "bg_speed", "bg_brightness",
-    "anim_speed", "flat_bg", "flat_color", "glass_on", "classic_titlebar", "reactive_bg", "visualizer", "dim_bright",
+    "anim_speed", "flat_bg", "flat_color", "glass_on", "classic_titlebar", "reactive_bg", "visualizer", "fs_vis_preset", "fs_vis_palette", "fs_vis_dim", "dim_bright",
     "high_refresh", "smooth_scroll", "always_show_scrollbars", "compact_collection_actions", "rubber_band", "seek_knob_always", "waveform_seek_bar", "quality_badge", "centered_search_bar", "artist_column", "playlist_track_numbers", "hide_covers", "time_left", "sidebar_collapsed", "np_art", "np_queue_beside", "np_playlist", "np_look", "np_rest", "lyrics_hide_bar", "lyrics_hide_title",
     // Lyrics
     "show_roman", "roman_only", "show_trans", "quick_lyric_scroll", "lyrics_full_rate", "lyric_providers", "lyric_lang", "lyric_fallback_lang", "lyric_skip_languages", "lyric_skip_romanization", "lyric_offset",
@@ -54,13 +54,13 @@ pub const KEYS: &[&str] = &[
 const NUMBERS: &[&str] = &[
     "smart_shuffle_every", "volume_step", "video_quality", "crossfade_secs", "balance", "bg_speed", "bg_brightness", "lyric_offset", "lyric_trim_word",
     "lyric_trim_line", "lyric_scale", "lyric_deco_scale", "mini_cover_blur", "mini_cover_opacity", "mini_pill_opacity",
-    "ratings_unlike_hold_ms", "audio_cache_gb", "sing_level",
+    "ratings_unlike_hold_ms", "audio_cache_gb", "sing_level", "fs_vis_dim",
 ];
 /// The preferences saved as a word or a short line of text.
 const TEXT: &[&str] = &[
     "shuffle_mode", "normalize", "crossfade_style", "crossfeed", "reverb_room", "content_language", "content_country", "start_page", "download_lyrics",
     "download_format", "language", "appearance", "custom_accent", "theme", "font", "lyric_providers", "lyric_lang", "lyric_fallback_lang", "lyric_skip_languages", "lyric_skip_romanization", "lyric_weight",
-    "lyric_look", "lyric_font", "np_look", "mini_scroll_action", "update_channel", "sing_model",
+    "lyric_look", "lyric_font", "np_look", "mini_scroll_action", "update_channel", "sing_model", "fs_vis_preset", "fs_vis_palette",
 ];
 /// No text preference comes close to this long.
 const MAX_TEXT: usize = 1000;

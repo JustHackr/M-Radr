@@ -218,10 +218,77 @@ fn full_cover(app: &App) -> bool {
 /// Now playing's background laid out over `rect`, drawn only inside `clip`.
 fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind: Option<BehindPanel>) {
     use crate::preset::BgMode;
+    use super::visualizer_3ds::{VisualizerInput, VisualizerPreset};
+    use std::hash::{Hash, Hasher};
     let look = app.np_look();
     let b = &look.background;
     let ctx = ui.ctx().clone();
     let painter = ui.painter_at(clip);
+    if app.vis_3ds.preset != VisualizerPreset::BlurredCover && app.shown_video().is_none() {
+        let dt = ui.input(|i| i.stable_dt);
+        let allow_keys = !ctx.egui_wants_keyboard_input() && app.dialog.is_none() && !egui::Popup::is_any_open(&ctx);
+        let allow_click = app.dialog.is_none() && !egui::Popup::is_any_open(&ctx) && !ctx.egui_is_using_pointer();
+        let vis_input = ui.input(|i| {
+            let pointer_pos = i.pointer.hover_pos();
+            let in_rect = pointer_pos.is_some_and(|p| rect.contains(p));
+            let (move_x, move_y, fire_key, q_key, e_key, left_pressed, right_pressed) = if allow_keys {
+                let mx = (i.key_down(egui::Key::D) || i.key_down(egui::Key::ArrowRight)) as i8
+                    - (i.key_down(egui::Key::A) || i.key_down(egui::Key::ArrowLeft)) as i8;
+                let my = (i.key_down(egui::Key::W) || i.key_down(egui::Key::ArrowUp)) as i8
+                    - (i.key_down(egui::Key::S) || i.key_down(egui::Key::ArrowDown)) as i8;
+                (
+                    mx as f32,
+                    my as f32,
+                    i.key_pressed(egui::Key::Space),
+                    i.key_pressed(egui::Key::Q),
+                    i.key_pressed(egui::Key::E),
+                    i.key_pressed(egui::Key::A) || i.key_pressed(egui::Key::ArrowLeft),
+                    i.key_pressed(egui::Key::D) || i.key_pressed(egui::Key::ArrowRight),
+                )
+            } else {
+                (0.0, 0.0, false, false, false, false, false)
+            };
+            let click_l = allow_click && in_rect && i.pointer.primary_clicked();
+            let click_r = allow_click && in_rect && i.pointer.secondary_clicked();
+            VisualizerInput {
+                pointer_pos,
+                track_hash: app.current().map_or(0, |t| {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    t.id.hash(&mut h);
+                    h.finish()
+                }),
+                track_progress: if app.is_live() {
+                    0.0
+                } else {
+                    app.audio.status.duration().map_or(0.0, |d| {
+                        let total = d.as_secs_f32();
+                        if total > 0.0 {
+                            (app.seek_drag.unwrap_or_else(|| app.audio.status.position_smooth().as_secs_f32()) / total).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        }
+                    })
+                },
+                move_x,
+                move_y,
+                fire_laser: fire_key || click_l,
+                boost_left: q_key || click_l,
+                boost_right: e_key || click_r,
+                step_left: left_pressed,
+                step_right: right_pressed,
+            }
+        });
+        let active_audio = app.playing() && !super::shell::on_phone(app);
+        let audio = app.vis_analyzer.update(&app.audio.status.tap, dt, active_audio);
+        let palette = app.active_vis_palette();
+        app.vis_3ds.update_and_paint_interactive(&painter, rect, dt, &vis_input, &audio, palette);
+        theme::set_behind(Color32::from_gray(((1.0 - app.vis_3ds.dim_alpha) * 48.0).clamp(0.0, 255.0) as u8));
+        ctx.data_mut(|d| d.insert_temp(PosterHead::id(), None::<PosterHead>));
+        if app.playing() {
+            ctx.request_repaint();
+        }
+        return;
+    }
     let art = matches!(b.mode, BgMode::Kawarp | BgMode::CoverStatic);
     // One colour: no cover, no gradient, no scrim. The visualizer still draws below.
     if app.flat_bg {
@@ -723,6 +790,55 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
         let x = if alone { content.center().x } else { cover_x };
         np_controls::look_dots(app, ui, pos2(x, content.bottom() - DOTS_UP));
     }
+}
+
+pub(super) fn visualizer_menu_body(app: &mut App, ui: &mut Ui) {
+    use super::visualizer_3ds::{PaletteMode, VisualizerPreset};
+    widgets::menu_body(ui, 290.0);
+    ui.label(egui::RichText::new("Visualizer Preset").font(theme::semibold(12.5)).color(theme::text_dim()));
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for preset in VisualizerPreset::MAIN {
+            if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
+                app.vis_3ds.preset = preset;
+            }
+        }
+    });
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new("Previous (Test)").font(theme::semibold(11.5)).color(theme::text_faint()));
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for preset in VisualizerPreset::LEGACY_TESTS {
+            if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
+                app.vis_3ds.preset = preset;
+            }
+        }
+    });
+    ui.add_space(10.0);
+    menu_divider(ui);
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new("Color Palette").font(theme::semibold(12.5)).color(theme::text_dim()));
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for mode in PaletteMode::ALL {
+            if widgets::pill(ui, mode.label(), None, app.fs_vis_palette == mode).clicked() {
+                app.fs_vis_palette = mode;
+            }
+        }
+    });
+    ui.add_space(10.0);
+    menu_divider(ui);
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Background Dim").font(theme::regular(12.5)).color(theme::text_dim()));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(format!("{:.0}%", app.vis_3ds.dim_alpha * 100.0)).font(theme::semibold(12.0)).color(theme::text()));
+        });
+    });
+    ui.add(egui::Slider::new(&mut app.vis_3ds.dim_alpha, 0.0..=0.85).show_value(false));
 }
 
 /// How far into its panel the lyrics' text starts.
@@ -3484,6 +3600,11 @@ fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics:
         }
         if app.shown_video().is_some() {
             quality_rows(app, ui);
+            menu_divider(ui);
+        } else {
+            submenu_row(ui, "Visualizer", app.vis_3ds.preset.label(), None, None, true, |ui| {
+                visualizer_menu_body(app, ui);
+            });
             menu_divider(ui);
         }
         // Not in a jam: pausing would pause everyone in it.

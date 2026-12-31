@@ -32,6 +32,7 @@ pub struct UnlikeVersions {
     pub keep: HashSet<String>,
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum Req {
     /// An own playlist's suggested songs, for request `generation` as the account of `epoch`:
     /// the first batch from the token its page named, or with `refresh` the next batch.
@@ -118,10 +119,15 @@ pub enum Req {
     /// YouTube's "Most replayed" graph of a video.
     Heatmap { video_id: String },
     /// The shape of the song playing, once all of it has downloaded.
+    #[allow(dead_code)]
     Waveform { video_id: String },
     /// Alt over a song row: play its hook over the song playing, paused meanwhile (see
     /// `AudioCmd::Preview`). Moot once `seq` isn't the audio's `preview_seq`.
     HookPreview { track: Track, seq: u64, whole: bool },
+    /// Preview a playlist mix transition between two tracks (`from` outro into `to` intro).
+    PreviewTransition { seq: u64, from: Track, to: Track, spec: crate::audio::MixSpec },
+    /// Analyze tracks for Mix mode (BPM, key, intro/outro envelopes).
+    AnalyzeMixTracks(Vec<Track>),
     /// An artist's picture, for the badge on Discord's card: `id`'s, looked up by `name`.
     ArtistPicture { id: String, name: String },
     /// Romanization and translation for the lyric lines of one source. `roman` and
@@ -258,7 +264,7 @@ impl Req {
             Req::Segments { .. } => "SponsorBlock",
             Req::Heatmap { .. } => crate::tr!("player-most-replayed"),
             Req::Waveform { .. } => crate::tr!("settings-waveform-seek-bar"),
-            Req::HookPreview { .. } => crate::tr!("settings-playback"),
+            Req::HookPreview { .. } | Req::PreviewTransition { .. } | Req::AnalyzeMixTracks(_) => crate::tr!("settings-playback"),
             Req::ArtistPicture { .. } => crate::tr!("discord-artist-photo"),
             Req::LyricsExtras { .. } => crate::tr!("settings-translation"),
             Req::Art { .. } => crate::tr!("discord-album-art"),
@@ -307,7 +313,7 @@ impl Req {
 
     /// Background requests fail quietly (logged, no toast).
     fn quiet(&self) -> bool {
-        matches!(self, Req::Suggest { .. } | Req::Suggestions { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::SongRating { .. } | Req::Art { .. } | Req::Radio { smart: true, .. } | Req::Prefetch { .. } | Req::StageNext { .. } | Req::GaplessStarted { .. } | Req::HomeMore(..) | Req::HistoryMore(_) | Req::Lyrics { .. } | Req::Segments { .. } | Req::Heatmap { .. } | Req::Waveform { .. } | Req::HookPreview { .. } | Req::ArtistPicture { .. } | Req::MusicVideo(_) | Req::LyricsExtras { .. } | Req::Comments { .. } | Req::CommentsPage { .. } | Req::CommentAction { .. } | Req::Related { .. } | Req::Reachable | Req::KeptListed { .. } | Req::SongAlbum(_) | Req::RemoteAddToPlaylist { .. })
+        matches!(self, Req::Suggest { .. } | Req::Suggestions { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::SongRating { .. } | Req::Art { .. } | Req::Radio { smart: true, .. } | Req::Prefetch { .. } | Req::StageNext { .. } | Req::GaplessStarted { .. } | Req::HomeMore(..) | Req::HistoryMore(_) | Req::Lyrics { .. } | Req::Segments { .. } | Req::Heatmap { .. } | Req::Waveform { .. } | Req::HookPreview { .. } | Req::PreviewTransition { .. } | Req::AnalyzeMixTracks(_) | Req::ArtistPicture { .. } | Req::MusicVideo(_) | Req::LyricsExtras { .. } | Req::Comments { .. } | Req::CommentsPage { .. } | Req::CommentAction { .. } | Req::Related { .. } | Req::Reachable | Req::KeptListed { .. } | Req::SongAlbum(_) | Req::RemoteAddToPlaylist { .. })
     }
 }
 
@@ -732,6 +738,8 @@ pub enum Resp {
     Heatmap { video_id: String, info: Result<crate::heatmap::WatchInfo, String> },
     /// `None`: it has none (`waveform::measure`). `Err`: its audio didn't come whole.
     Waveform { video_id: String, wave: Result<Option<crate::waveform::Waveform>, String> },
+    /// Analyzed BPM, musical key, and edge RMS envelopes for a track in Mix mode.
+    TrackAnalysis { video_id: String, meta: crate::mix::TrackAudioMeta },
     /// `None`: none was found.
     ArtistPicture { id: String, pic: Option<crate::discord::Badge> },
     /// Romanization/translation for one source's lines, arriving after them.
@@ -2152,6 +2160,14 @@ impl Backend {
                     self.hook_preview(track, seq, whole).await;
                     return Ok(None);
                 }
+                Req::PreviewTransition { seq, from, to, spec } => {
+                    self.preview_transition(from, to, seq, spec).await;
+                    return Ok(None);
+                }
+                Req::AnalyzeMixTracks(tracks) => {
+                    self.analyze_mix_tracks(tracks);
+                    return Ok(None);
+                }
                 Req::ArtistPicture { id, name } => {
                     let found = ytm::search_cards(api, &name, ytm::Filter::Artists, false).await?;
                     Resp::ArtistPicture { pic: artist_pic(&found, &id, &name), id }
@@ -2881,6 +2897,26 @@ impl Backend {
             }
             shared
         };
+        if restored.is_none() {
+            let (tx, wake, id, s) = (self.tx.clone(), self.wake.clone(), video_id.clone(), shared.clone());
+            tokio::spawn(async move {
+                tokio::task::spawn_blocking({
+                    let s = s.clone();
+                    move || s.warm_head(std::time::Duration::from_secs(6))
+                })
+                .await
+                .ok();
+                if s.cancelled() || s.error().is_some() {
+                    return;
+                }
+                if let Ok(Ok(meta)) = tokio::task::spawn_blocking(move || crate::audio::analyze::analyze_shared(s)).await
+                    && (meta.bpm.is_some() || meta.key.is_some())
+                {
+                    let _ = tx.send(Resp::TrackAnalysis { video_id: id, meta });
+                    wake();
+                }
+            });
+        }
         // Paused partway in: that part too, so Play doesn't wait for it.
         if let Some(at) = restored.filter(|at| !at.is_zero()) {
             tokio::task::spawn_blocking(move || {
@@ -3012,6 +3048,133 @@ impl Backend {
         })
         .await;
         // Handed over, it's the audio's to stop.
+        watch.abort();
+    }
+
+    /// Analyze Mix mode metadata (BPM, key, intro/outro envelopes) for tracks on disk or
+    /// lazily via head-buffered streams.
+    fn analyze_mix_tracks(&self, tracks: Vec<Track>) {
+        static ROUND: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let round = ROUND.fetch_add(1, Ordering::Relaxed) + 1;
+        let this = self.clone();
+        tokio::spawn(async move {
+            let mut analyzed = 0usize;
+            for track in tracks {
+                if ROUND.load(Ordering::Relaxed) != round {
+                    break;
+                }
+                let local_id = track.id.clone();
+                if let Ok(Some(shared)) = tokio::task::spawn_blocking(move || crate::downloads::open(&local_id)).await {
+                    let id = track.id.clone();
+                    if let Ok(Ok(meta)) = tokio::task::spawn_blocking(move || crate::audio::analyze::analyze_shared(shared)).await
+                        && (meta.bpm.is_some() || meta.key.is_some())
+                    {
+                        let _ = this.tx.send(Resp::TrackAnalysis { video_id: id, meta });
+                        this.wake();
+                        continue;
+                    }
+                }
+                if analyzed >= 10 {
+                    continue;
+                }
+                analyzed += 1;
+                let cancel = || ROUND.load(Ordering::Relaxed) != round;
+                if let Ok(shared) = this.open_stream(&track.id, None, true, &cancel).await {
+                    let s = shared.clone();
+                    tokio::task::spawn_blocking(move || s.warm_head(std::time::Duration::from_secs(6))).await.ok();
+                    if cancel() || shared.cancelled() || shared.error().is_some() {
+                        shared.cancel();
+                        continue;
+                    }
+                    let id = track.id.clone();
+                    let s = shared.clone();
+                    if let Ok(Ok(meta)) = tokio::task::spawn_blocking(move || crate::audio::analyze::analyze_shared(s)).await
+                        && (meta.bpm.is_some() || meta.key.is_some())
+                    {
+                        let _ = this.tx.send(Resp::TrackAnalysis { video_id: id, meta });
+                        this.wake();
+                    }
+                    this.cancel_if_not_current(&shared);
+                }
+            }
+        });
+    }
+
+    /// Audition the configured transition (`spec`) between `from`'s outro and `to`'s intro.
+    async fn preview_transition(&self, from: Track, to: Track, seq: u64, spec: crate::audio::MixSpec) {
+        let status = self.audio.status.clone();
+        let moot = move || status.preview_seq.load(Ordering::Relaxed) != seq;
+        let (out_res, in_res) = tokio::join!(
+            self.open_stream(&from.id, None, false, &moot),
+            self.open_stream(&to.id, None, false, &moot),
+        );
+        let out_shared = match out_res {
+            Ok(s) if !moot() => s,
+            Ok(s) => return s.cancel(),
+            Err(e) => {
+                log::info!("transition preview out {} failed: {e:#}", from.id);
+                if let Ok(s) = in_res {
+                    s.cancel();
+                }
+                return;
+            }
+        };
+        let in_shared = match in_res {
+            Ok(s) if !moot() => s,
+            Ok(s) => {
+                out_shared.cancel();
+                return s.cancel();
+            }
+            Err(e) => {
+                log::info!("transition preview in {} failed: {e:#}", to.id);
+                out_shared.cancel();
+                return;
+            }
+        };
+        let lead_ms = 3500u32;
+        let out_total_ms = from.duration.filter(|&d| d > 0).map(|d| d as u64 * 1000).unwrap_or_else(|| out_shared.length_ms());
+        let out_seek_ms = out_total_ms.saturating_sub(u64::from(spec.outro_cue_ms) + u64::from(lead_ms));
+        let effective_lead = out_total_ms.saturating_sub(u64::from(spec.outro_cue_ms)).min(u64::from(lead_ms)) as u32;
+        let in_seek_ms = u64::from(spec.intro_cue_ms);
+
+        let watch = tokio::spawn({
+            let (os, is, moot) = (out_shared.clone(), in_shared.clone(), moot.clone());
+            async move {
+                while !moot() {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+                os.cancel();
+                is.cancel();
+            }
+        });
+        let audio = self.audio.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let open_at = |shared: Arc<Shared>, ms: u64| -> anyhow::Result<crate::audio::TrackDecoder> {
+                let mut d = stream::decoder(shared, true)?;
+                if ms > 0 {
+                    rodio::Source::try_seek(&mut d, std::time::Duration::from_millis(ms)).map_err(|e| anyhow::anyhow!("seek: {e}"))?;
+                }
+                Ok(d)
+            };
+            match (open_at(out_shared.clone(), out_seek_ms), open_at(in_shared.clone(), in_seek_ms)) {
+                (Ok(out_decoder), Ok(in_decoder)) if !moot() => {
+                    audio.send(AudioCmd::PreviewTransition {
+                        seq,
+                        out_decoder,
+                        out_shared,
+                        in_decoder,
+                        in_shared,
+                        lead_ms: effective_lead,
+                        spec,
+                    });
+                }
+                _ => {
+                    out_shared.cancel();
+                    in_shared.cancel();
+                }
+            }
+        })
+        .await;
         watch.abort();
     }
 

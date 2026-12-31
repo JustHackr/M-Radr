@@ -18,6 +18,7 @@ use crate::stream::{self, Shared};
 pub use crate::stream::TrackDecoder;
 
 mod at_rate;
+pub mod analyze;
 pub mod bass;
 pub mod eq;
 mod improve;
@@ -25,10 +26,13 @@ pub mod limiter;
 pub mod reverb;
 pub mod spectrum;
 pub mod stereo;
+pub mod tap;
 pub mod tempo;
+pub mod transition_dsp;
 
 pub use improve::Better;
 
+#[allow(clippy::large_enum_variant)]
 pub enum AudioCmd {
     /// A decoder is ready for playback generation `generation`; stale generations are dropped.
     /// A decoder started mid-song (`at` > 0) is the seekable kind.
@@ -79,6 +83,19 @@ pub enum AudioCmd {
     /// `hook::PREVIEW_SECS` at most, or to its end (`whole`); the song plays on afterwards.
     /// Dropped unless `seq` is `preview_seq`.
     Preview { seq: u64, decoder: TrackDecoder, shared: Arc<Shared>, at: Duration, whole: bool },
+    /// Preview a DJ mix transition between `out_decoder` (tail lead-in + overlap) and
+    /// `in_decoder` (entering after `lead_ms` with curve DSP applied).
+    PreviewTransition {
+        seq: u64,
+        out_decoder: TrackDecoder,
+        out_shared: Arc<Shared>,
+        in_decoder: TrackDecoder,
+        in_shared: Arc<Shared>,
+        lead_ms: u32,
+        spec: MixSpec,
+    },
+    /// Configure the transition specification used for the next track handoff when Mix mode is ON.
+    SetNextMix(Option<MixSpec>),
     /// Stop the hook preview, and play the song it paused again.
     EndPreview,
     /// The engine's own: a preview is over, so the song it paused plays on. Not `Resume`,
@@ -216,6 +233,8 @@ pub struct AudioStatus {
     /// The visualizer's bars (see `spectrum`), measured only while it's on.
     spectrum: spectrum::Bars,
     spectrum_on: AtomicBool,
+    /// Lock-free PCM ring buffer for the full-screen 64-band visualizer & shaders.
+    pub tap: Arc<tap::PcmTap>,
     /// Set once when the mixer is made, also for songs prepared on other threads.
     mixer_rate: std::sync::OnceLock<rodio::SampleRate>,
     /// How far the output device runs behind the decoder (its buffer), in ms.
@@ -578,6 +597,15 @@ struct FadeGains {
 }
 
 /// A crossfade ramp in progress, in samples.
+#[derive(Clone, Debug)]
+pub struct MixSpec {
+    pub overlap_ms: u32,
+    pub outro_cue_ms: u32,
+    pub intro_cue_ms: u32,
+    pub out_curves: crate::mix::TrackCurves,
+    pub in_curves: crate::mix::TrackCurves,
+}
+
 #[derive(Clone, Copy)]
 enum Ramp {
     In { at: u32, len: u32, style: CrossfadeStyle },
@@ -639,6 +667,15 @@ struct GaplessGate {
     tx: Sender<AudioCmd>,
 }
 
+/// Per-source transition curve ramp active during Mix mode overlap.
+struct MixRamp {
+    at: u32,
+    len: u32,
+    end_on_finish: bool,
+    curves: crate::mix::TrackCurves,
+    dsp: Box<transition_dsp::TransitionDsp>,
+}
+
 /// Pass-through source that tracks loudness (RMS over ~23 ms windows, smoothed) and
 /// applies per-song normalization gain and crossfade ramps. `fade_out` is set by the audio
 /// thread to the fade-out length in ms (0 = keep playing), with optional style and hold flags.
@@ -655,6 +692,10 @@ struct Meter<S> {
     fade_out: Arc<AtomicU32>,
     seen_out: u32,
     ramp: Option<Ramp>,
+    mix_out_seq: Arc<AtomicU32>,
+    seen_mix_out: u32,
+    mix_out_slot: Arc<std::sync::Mutex<Option<(u32, crate::mix::TrackCurves)>>>,
+    mix_ramp: Option<MixRamp>,
     bass: Vec<f32>,
     bass_alpha: f32,
     gate: Option<GaplessGate>,
@@ -685,7 +726,9 @@ impl<S: rodio::Source> Meter<S> {
         let bass_alpha = 1.0 - (-std::f32::consts::TAU * BASS_CUTOFF_HZ / inner.sample_rate().get() as f32).exp();
         let mut m = Self {
             inner, status, norm: Arc::new(AtomicU32::new(1f32.to_bits())), cur_norm: 1.0, norm_alpha: 1.0,
-            fade_out, seen_out: 0, ramp: None, bass, bass_alpha, gate: None, aborted: false,
+            fade_out, seen_out: 0, ramp: None,
+            mix_out_seq: Arc::new(AtomicU32::new(0)), seen_mix_out: 0, mix_out_slot: Arc::new(std::sync::Mutex::new(None)), mix_ramp: None,
+            bass, bass_alpha, gate: None, aborted: false,
             pause, pause_step: 0.0, instant_step: 0.0, seen_silenced, acc: 0.0, n: 0, smooth: 0.0, spectrum: None, tail: None, phase: 0,
         };
         m.pause_step = 1.0 / m.samples(PAUSE_FADE_MS) as f32;
@@ -698,6 +741,21 @@ impl<S: rodio::Source> Meter<S> {
         if ms > 0 {
             self.ramp = Some(Ramp::In { at: 0, len: self.samples(ms), style });
         }
+        self
+    }
+
+    fn with_mix_in(mut self, ms: u32, curves: crate::mix::TrackCurves) -> Self {
+        if ms > 0 {
+            let len = self.samples(ms);
+            let dsp = Box::new(transition_dsp::TransitionDsp::new(self.inner.sample_rate().get(), self.inner.channels().get()));
+            self.mix_ramp = Some(MixRamp { at: 0, len, end_on_finish: false, curves, dsp });
+        }
+        self
+    }
+
+    fn with_mix_out_slot(mut self, seq: Arc<AtomicU32>, slot: Arc<std::sync::Mutex<Option<(u32, crate::mix::TrackCurves)>>>) -> Self {
+        self.mix_out_seq = seq;
+        self.mix_out_slot = slot;
         self
     }
 
@@ -757,12 +815,29 @@ impl<S: rodio::Source> Iterator for Meter<S> {
         if self.aborted {
             return None;
         }
+        let mix_seq = self.mix_out_seq.load(Ordering::Acquire);
+        if mix_seq != self.seen_mix_out {
+            self.seen_mix_out = mix_seq;
+            if let Some((ms, curves)) = self.mix_out_slot.lock().unwrap().take() {
+                self.ramp = None;
+                let len = self.samples(ms);
+                let dsp = Box::new(transition_dsp::TransitionDsp::new(self.inner.sample_rate().get(), self.inner.channels().get()));
+                self.mix_ramp = Some(MixRamp { at: 0, len, end_on_finish: true, curves, dsp });
+            }
+        }
+        if let Some(mr) = &self.mix_ramp
+            && mr.end_on_finish
+            && mr.at >= mr.len
+        {
+            return None;
+        }
         let out = self.fade_out.load(Ordering::Relaxed);
         if out != self.seen_out {
             self.seen_out = out;
             let from = self.ramp.map_or(FadeGains { full: 1.0, bass: 1.0 }, Ramp::gains);
             let len = self.samples(out & !(HOLD | STYLE_MASK));
             let hold = if out & HOLD != 0 { len.saturating_sub(self.samples(QUICK_FADE_MS)) } else { 0 };
+            self.mix_ramp = None;
             self.ramp = Some(Ramp::Out { from, at: 0, len, hold, style: CrossfadeStyle::from_bits(out) });
         }
         if let Some(Ramp::Out { at, len, .. }) = self.ramp
@@ -775,11 +850,18 @@ impl<S: rodio::Source> Iterator for Meter<S> {
             let diff = target_norm - self.cur_norm;
             self.cur_norm = if diff.abs() < 1e-5 { target_norm } else { self.cur_norm + diff * self.norm_alpha };
         }
-        if self.seen_out == 0 {
+        if self.seen_out == 0 && self.seen_mix_out == 0 {
             self.status.active_norm.store(self.cur_norm.to_bits(), Ordering::Relaxed);
         }
         let mut s = self.raw()? * self.cur_norm;
-        if let Some(ramp) = &mut self.ramp {
+        if let Some(mr) = &mut self.mix_ramp {
+            let t = (mr.at as f32 / mr.len.max(1) as f32).clamp(0.0, 1.0);
+            s = mr.dsp.process_sample(s, self.phase, t, &mr.curves);
+            mr.at += 1;
+            if !mr.end_on_finish && mr.at >= mr.len {
+                self.mix_ramp = None;
+            }
+        } else if let Some(ramp) = &mut self.ramp {
             let gain = ramp.gains();
             let mut bass = 0.0;
             let swapping_bass = matches!(ramp, Ramp::In { style: CrossfadeStyle::BassSwap, .. } | Ramp::Out { style: CrossfadeStyle::BassSwap, .. });
@@ -951,9 +1033,10 @@ impl AudioHandle {
         }
     }
 
-    /// Whether the visualizer's bars are measured (Settings â€º Appearance â€º Visualizer).
+    /// Whether the visualizer's bars are measured (Settings › Appearance › Visualizer or full-screen).
     pub fn set_spectrum(&self, on: bool) {
         self.status.spectrum_on.store(on, Ordering::Relaxed);
+        self.status.tap.set_enabled(on);
     }
 
     /// Whether pausing fades out and playing again fades back in; off, both are instant.
@@ -1139,6 +1222,8 @@ struct Preview {
     stop: Arc<AtomicBool>,
     gain: Arc<AtomicU32>,
     shared: Arc<Shared>,
+    /// Optional second stream (incoming Track B during a transition preview).
+    extra: Option<(Player, Arc<Shared>)>,
     /// Where in its song it started.
     from: Duration,
     /// It paused the song, which plays again once it's over.
@@ -1150,6 +1235,9 @@ impl Preview {
     fn end(self, leaving: &mut Vec<(Player, Arc<Shared>)>) -> bool {
         self.stop.store(true, Ordering::Relaxed);
         leaving.push((self.player, self.shared));
+        if let Some(extra) = self.extra {
+            leaving.push(extra);
+        }
         self.paused_song
     }
 }
@@ -1165,12 +1253,147 @@ fn end_preview(preview: &mut Option<Preview>, leaving: &mut Vec<(Player, Arc<Sha
 /// Whether the one playing had paused the song.
 fn drop_previews(preview: &mut Option<Preview>, leaving: &mut Vec<(Player, Arc<Shared>)>, status: &AudioStatus) -> bool {
     let paused_song = preview.as_ref().is_some_and(|p| p.paused_song);
-    for (p, s) in preview.take().map(|p| (p.player, p.shared)).into_iter().chain(leaving.drain(..)) {
+    let mut extras = Vec::new();
+    if let Some(mut p) = preview.take() {
+        extras.push((p.player, p.shared));
+        if let Some(extra) = p.extra.take() {
+            extras.push(extra);
+        }
+    }
+    for (p, s) in extras.into_iter().chain(leaving.drain(..)) {
         p.stop();
         s.cancel();
     }
     status.previewing.store(false, Ordering::Relaxed);
     paused_song
+}
+
+const TRANSITION_PREVIEW_TAIL_MS: u64 = 3500;
+
+/// Auditions either the outgoing or incoming side of a transition preview cleanly synchronized
+/// at `lead_samples` + `overlap_samples`.
+struct MixPreviewSource<S> {
+    inner: S,
+    stop: Arc<AtomicBool>,
+    gain: Arc<AtomicU32>,
+    is_in: bool,
+    curves: crate::mix::TrackCurves,
+    dsp: transition_dsp::TransitionDsp,
+    channels: usize,
+    phase: usize,
+    at: u64,
+    lead: u64,
+    overlap: u64,
+    fade: u64,
+    end: u64,
+    out_at: Option<u64>,
+}
+
+impl<S: rodio::Source> MixPreviewSource<S> {
+    fn outgoing(inner: S, stop: Arc<AtomicBool>, gain: Arc<AtomicU32>, lead_ms: u32, overlap_ms: u32, curves: crate::mix::TrackCurves) -> Self {
+        let rate = inner.sample_rate().get();
+        let ch = inner.channels().get();
+        let per_sec = rate as u64 * ch as u64;
+        let fade = per_sec * PREVIEW_FADE.as_millis() as u64 / 1000;
+        let lead = per_sec * lead_ms as u64 / 1000;
+        let overlap = (per_sec * overlap_ms as u64 / 1000).max(1);
+        Self {
+            inner,
+            stop,
+            gain,
+            is_in: false,
+            curves,
+            dsp: transition_dsp::TransitionDsp::new(rate, ch),
+            channels: ch.max(1) as usize,
+            phase: 0,
+            at: 0,
+            lead,
+            overlap,
+            fade,
+            end: lead + overlap,
+            out_at: None,
+        }
+    }
+
+    fn incoming(inner: S, stop: Arc<AtomicBool>, gain: Arc<AtomicU32>, lead_ms: u32, overlap_ms: u32, curves: crate::mix::TrackCurves) -> Self {
+        let rate = inner.sample_rate().get();
+        let ch = inner.channels().get();
+        let per_sec = rate as u64 * ch as u64;
+        let fade = per_sec * PREVIEW_FADE.as_millis() as u64 / 1000;
+        let lead = per_sec * lead_ms as u64 / 1000;
+        let overlap = (per_sec * overlap_ms as u64 / 1000).max(1);
+        let tail = per_sec * TRANSITION_PREVIEW_TAIL_MS / 1000;
+        Self {
+            inner,
+            stop,
+            gain,
+            is_in: true,
+            curves,
+            dsp: transition_dsp::TransitionDsp::new(rate, ch),
+            channels: ch.max(1) as usize,
+            phase: 0,
+            at: 0,
+            lead,
+            overlap,
+            fade,
+            end: lead + overlap + tail,
+            out_at: None,
+        }
+    }
+}
+
+impl<S: rodio::Source> Iterator for MixPreviewSource<S> {
+    type Item = rodio::Sample;
+
+    fn next(&mut self) -> Option<rodio::Sample> {
+        if self.at >= self.end {
+            return None;
+        }
+        if self.out_at.is_none() && (self.stop.load(Ordering::Relaxed) || (self.is_in && self.at + self.fade >= self.end)) {
+            self.out_at = Some(self.at);
+        }
+        let stop_fade = self.out_at.map_or(1.0, |from| 1.0 - (self.at - from) as f32 / self.fade.max(1) as f32);
+        if stop_fade <= 0.0 {
+            return None;
+        }
+
+        let phase = self.phase;
+        self.phase = (self.phase + 1) % self.channels;
+        let cur = self.at;
+        self.at += 1;
+
+        if self.is_in && cur < self.lead {
+            return Some(0.0);
+        }
+
+        let gain = f32::from_bits(self.gain.load(Ordering::Relaxed));
+        let raw = self.inner.next()? * gain;
+        let into = if !self.is_in { (cur as f32 / self.fade.max(1) as f32).min(1.0) } else { 1.0 };
+
+        let shaped = if cur >= self.lead && cur < self.lead + self.overlap {
+            let t = ((cur - self.lead) as f32 / self.overlap as f32).clamp(0.0, 1.0);
+            self.dsp.process_sample(raw, phase, t, &self.curves)
+        } else {
+            raw
+        };
+
+        Some(shaped * into * stop_fade)
+    }
+}
+
+impl<S: rodio::Source> rodio::Source for MixPreviewSource<S> {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> rodio::ChannelCount {
+        self.inner.channels()
+    }
+    fn sample_rate(&self) -> rodio::SampleRate {
+        self.inner.sample_rate()
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
 }
 
 /// A song fading out under the next one, kept until it's silent.
@@ -1179,6 +1402,9 @@ struct Fading {
     shared: Option<Arc<Shared>>,
     norm: Arc<AtomicU32>,
     out: Arc<AtomicU32>,
+    mix_out_seq: Arc<AtomicU32>,
+    mix_out_slot: Arc<std::sync::Mutex<Option<(u32, crate::mix::TrackCurves)>>>,
+    mix_out: Option<(u32, crate::mix::TrackCurves)>,
     /// Still at full volume, waiting for the next song to start (as Morphe does): when
     /// that was asked for, and how much of this song was left then.
     waiting: Option<(Instant, Option<Duration>)>,
@@ -1211,6 +1437,12 @@ impl Fading {
     fn start(&mut self, crossfade: u32, style: CrossfadeStyle) -> u32 {
         let left = self.waiting.take().and_then(|(at, left)| Some(left?.saturating_sub(at.elapsed())));
         let left = left.map_or(u32::MAX, |l| l.as_millis() as u32);
+        if let Some((overlap_ms, curves)) = self.mix_out.take() {
+            let len = overlap_ms.min(left).max(QUICK_FADE_MS);
+            *self.mix_out_slot.lock().unwrap() = Some((len, curves));
+            self.mix_out_seq.fetch_add(1, Ordering::Release);
+            return len;
+        }
         let len = crossfade.min(left).max(QUICK_FADE_MS);
         self.out.store(if self.outro && left <= crossfade { len | HOLD } else { len | style as u32 }, Ordering::Relaxed);
         len
@@ -1857,7 +2089,17 @@ fn put_in<S: rodio::Source + Send + 'static>(player: &mut Player, mixer: &Mixer,
         // Its own `norm`: a volume change sets a fading song's from its `shared`, none here
         // for a seek, which would turn the playing one's normalization off.
         let norm = Arc::new(AtomicU32::new(norm.load(Ordering::Relaxed)));
-        fading.push(Fading { player: old, shared: old_shared, norm, out: old_out, waiting: None, outro: false });
+        fading.push(Fading {
+            player: old,
+            shared: old_shared,
+            norm,
+            out: old_out,
+            mix_out_seq: Arc::new(AtomicU32::new(0)),
+            mix_out_slot: Arc::new(std::sync::Mutex::new(None)),
+            mix_out: None,
+            waiting: None,
+            outro: false,
+        });
     } else if let Some(old) = old_shared {
         old.cancel();
     }
@@ -2311,6 +2553,7 @@ struct Bridge {
     stereo: Option<stereo::Stereo>,
     /// Last, after the volume, so it only acts on what would really clip.
     limiter: limiter::Limiter,
+    tap: Arc<tap::PcmTap>,
 }
 
 impl Bridge {
@@ -2318,12 +2561,13 @@ impl Bridge {
         let channels = rodio::Source::channels(&source).get();
         let source = at_rate::AtRate::new(source, rate);
         let rate = rate.get();
+        status.tap.set_sample_rate(rate);
         let eq = eq::Eq::new(status.eq.clone(), rate, channels);
         let bass = bass::Bass::new(status.bass.clone(), rate, channels);
         let reverb = reverb::Reverb::new(status.reverb.clone(), rate);
         let stereo = stereo.then(|| stereo::Stereo::new(status.stereo.clone(), rate));
         let limiter = limiter::Limiter::new(status.limit.clone(), rate, channels);
-        Self { inner: Some(source), slot, frame: vec![0.0; channels.max(1) as usize], at: 0, eq, bass, reverb, stereo, limiter }
+        Self { inner: Some(source), slot, frame: vec![0.0; channels.max(1) as usize], at: 0, eq, bass, reverb, stereo, limiter, tap: status.tap.clone() }
     }
 }
 
@@ -2352,6 +2596,10 @@ impl Iterator for Bridge {
             // A song with its vocal turned down can peak where the vocal used to cancel out.
             if crate::sing::engaged() {
                 self.limiter.boost();
+            }
+            if self.tap.is_enabled() && !self.frame.is_empty() {
+                let mono = self.frame.iter().sum::<f32>() / self.frame.len() as f32;
+                self.tap.push_frame(mono);
             }
         }
         Some(self.limiter.process(self.frame[channel], channel))
@@ -2422,9 +2670,14 @@ fn run(
     }
     let mut player = Player::connect_new(&output.mixer);
     player.set_volume(slider_gain(&status, volume));
-    // The playing source's fade-out and normalization controls (see `Meter`).
+    // The playing song's fade-out and normalization controls (see `Meter`).
     let mut fade_out = Arc::new(AtomicU32::new(0));
+    let mut mix_out_seq = Arc::new(AtomicU32::new(0));
+    let mut mix_out_slot = Arc::new(std::sync::Mutex::new(None));
     let mut norm = Arc::new(AtomicU32::new(1f32.to_bits()));
+    // Pending Mix configuration for the next transition and any in-flight Mix handoff.
+    let mut next_mix: Option<MixSpec> = None;
+    let mut active_handoff_mix: Option<MixSpec> = None;
     // Songs fading out under the current one (more than one only for a moment).
     let mut fading: Vec<Fading> = Vec::new();
     // Next song queued right behind the current one in `player` for gapless playback.
@@ -2592,7 +2845,8 @@ fn run(
                 // Crossfaded into from its start, a song's silence before its music is
                 // skipped, so the fade lands on the music. Only as far as its start is in
                 // memory (a prefetched song's is): this thread mustn't wait on the download.
-                let lead = if at.is_zero() && !s.feed && fading.iter().any(|f| f.waiting.is_some()) {
+                let handoff_mix = active_handoff_mix.take();
+                let lead = if at.is_zero() && !s.feed && handoff_mix.as_ref().is_none_or(|m| m.intro_cue_ms == 0) && fading.iter().any(|f| f.waiting.is_some()) {
                     let (ch, rate) = (rodio::Source::channels(&decoder).get() as usize, rodio::Source::sample_rate(&decoder).get());
                     skip_lead(&mut decoder, ch, rate, s.head_in_memory().saturating_sub(LEAD_MARGIN).min(MAX_LEAD))
                 } else if s.is_live() {
@@ -2618,6 +2872,8 @@ fn run(
                     log::debug!("audio: {style:?} crossfade into generation {generation} over {fade_in} ms, {lead:?} of silence skipped");
                 }
                 fade_out = Arc::new(AtomicU32::new(0));
+                mix_out_seq = Arc::new(AtomicU32::new(0));
+                mix_out_slot = Arc::new(std::sync::Mutex::new(None));
                 norm = Arc::new(AtomicU32::new(gain.to_bits()));
                 song_ms = Arc::new(AtomicU64::new(0));
                 speed = its_speed;
@@ -2626,7 +2882,17 @@ fn run(
                 log::info!("audio: song at {rate} Hz, loudness {:?} dB, normalization gain {gain:.3}", s.loudness());
                 // Sing: started on the song's vocals from where it opened, the skipped lead included.
                 let decoder = crate::sing::Sing::new(decoder, Some(s.clone()), at, lead);
-                player.append(Meter::new(status.tempo(decoder, speed.clone(), position_start, song_ms.clone()), status.clone(), 0, fade_out.clone()).with_fade_in(fade_in, style).with_norm(norm.clone()));
+                let mut meter = Meter::new(status.tempo(decoder, speed.clone(), position_start, song_ms.clone()), status.clone(), 0, fade_out.clone())
+                    .with_norm(norm.clone())
+                    .with_mix_out_slot(mix_out_seq.clone(), mix_out_slot.clone());
+                if let Some(spec) = handoff_mix.filter(|_| carried.is_none()) {
+                    let mix_len = if fade_in > 0 { fade_in.min(spec.overlap_ms) } else { spec.overlap_ms };
+                    meter = meter.with_mix_in(mix_len, spec.in_curves);
+                    fade_in = mix_len;
+                } else {
+                    meter = meter.with_fade_in(fade_in, style);
+                }
+                player.append(meter);
                 output.mixer.add(queue);
                 player.play();
                 if let Some(destination::Stream::Chromecast(cast)) = &output.remote {
@@ -2835,12 +3101,74 @@ fn run(
                 output.mixer.add(queue);
                 p.play();
                 log::info!("audio: hook preview {seq}");
-                preview = Some(Preview { player: p, stop, gain, shared: s, from, paused_song });
+                preview = Some(Preview { player: p, stop, gain, shared: s, extra: None, from, paused_song });
                 status.carry_gen.store(0, Ordering::Release);
                 status.preview_paused_song.store(paused_song, Ordering::Relaxed);
                 status.set_preview_at(from);
                 status.previewing.store(true, Ordering::Release);
                 wake();
+            }
+            Ok(AudioCmd::PreviewTransition { seq, out_decoder, out_shared, in_decoder, in_shared, lead_ms, spec }) => {
+                if seq != status.preview_seq.load(Ordering::Relaxed) {
+                    out_shared.cancel();
+                    in_shared.cancel();
+                    continue;
+                }
+                if output.remote.is_some() || output.connecting.is_some() {
+                    out_shared.cancel();
+                    in_shared.cancel();
+                    continue;
+                }
+                if (!output.is_open() || output.default_changed()) && !output.open(tx.clone(), &status) {
+                    out_shared.cancel();
+                    in_shared.cancel();
+                    continue;
+                }
+                let paused_song = match preview.take() {
+                    Some(p) => p.end(&mut leaving),
+                    None => current != 0 && !player.is_paused() && pause_at.is_none(),
+                };
+                if paused_song && pause_at.is_none() && !player.is_paused() {
+                    clear_queued(&mut queued, &mut prepare_sent, false);
+                    status.hushed.store(true, Ordering::Relaxed);
+                    let after = if status.instant_pause.load(Ordering::Relaxed) { INSTANT_PAUSE_AFTER } else { PAUSE_AFTER };
+                    pause_at = Some(Instant::now() + after);
+                    status.playing.store(false, Ordering::Relaxed);
+                }
+                let stop = Arc::new(AtomicBool::new(false));
+                let out_gain = Arc::new(AtomicU32::new(norm_gain(&status, Some(&out_shared)).to_bits()));
+                let in_gain = Arc::new(AtomicU32::new(norm_gain(&status, Some(&in_shared)).to_bits()));
+                let vol = bar_gain(&status, &output, f32::from_bits(status.volume.load(Ordering::Relaxed)));
+                let (p_out, q_out) = Player::new();
+                let (p_in, q_in) = Player::new();
+                p_out.set_volume(vol);
+                p_in.set_volume(vol);
+                let out_song = status.tempo(out_decoder, Arc::default(), Duration::ZERO, Arc::default());
+                let in_song = status.tempo(in_decoder, Arc::default(), Duration::ZERO, Arc::default());
+                p_out.append(MixPreviewSource::outgoing(out_song, stop.clone(), out_gain.clone(), lead_ms, spec.overlap_ms, spec.out_curves));
+                p_in.append(MixPreviewSource::incoming(in_song, stop.clone(), in_gain, lead_ms, spec.overlap_ms, spec.in_curves));
+                output.mixer.add(q_out);
+                output.mixer.add(q_in);
+                p_out.play();
+                p_in.play();
+                log::info!("audio: mix transition preview {seq} ({} ms overlap)", spec.overlap_ms);
+                preview = Some(Preview {
+                    player: p_out,
+                    stop,
+                    gain: out_gain,
+                    shared: out_shared,
+                    extra: Some((p_in, in_shared)),
+                    from: Duration::ZERO,
+                    paused_song,
+                });
+                status.carry_gen.store(0, Ordering::Release);
+                status.preview_paused_song.store(paused_song, Ordering::Relaxed);
+                status.set_preview_at(Duration::ZERO);
+                status.previewing.store(true, Ordering::Release);
+                wake();
+            }
+            Ok(AudioCmd::SetNextMix(spec)) => {
+                next_mix = spec;
             }
             Ok(AudioCmd::EndPreview) => {
                 play_on = end_preview(&mut preview, &mut leaving, &status);
@@ -2930,7 +3258,7 @@ fn run(
             // One crossfade at a time: skipping again mid-fade cuts over (below) instead
             // of piling a third song on.
             Ok(AudioCmd::Handoff)
-                if status.crossfade_ms.load(Ordering::Relaxed) > 0
+                if (status.crossfade_ms.load(Ordering::Relaxed) > 0 || next_mix.is_some())
                     && current != 0
                     && !player.is_paused()
                     && !player.empty()
@@ -2944,9 +3272,21 @@ fn run(
                 let end = music_end(length, known);
                 let left = end.map(|e| e.saturating_sub(pos).div_f32(speed.get()));
                 let outro = known.zip(end).is_some_and(|(t, e)| t.outro(e.saturating_sub(pos)));
-                log::debug!("audio: handing off from generation {current}, {left:?} left (ends {known:?}, in its outro: {outro})");
+                active_handoff_mix = next_mix.take();
+                let mix_out = active_handoff_mix.as_ref().map(|m| (m.overlap_ms, m.out_curves.clone()));
+                log::debug!("audio: handing off from generation {current}, {left:?} left (ends {known:?}, in its outro: {outro}, mix: {})", mix_out.is_some());
                 let old = std::mem::replace(&mut player, Player::connect_new(&output.mixer));
-                fading.push(Fading { player: old, shared: shared.take(), norm: norm.clone(), out: fade_out.clone(), waiting: Some((Instant::now(), left)), outro });
+                fading.push(Fading {
+                    player: old,
+                    shared: shared.take(),
+                    norm: norm.clone(),
+                    out: fade_out.clone(),
+                    mix_out_seq: mix_out_seq.clone(),
+                    mix_out_slot: mix_out_slot.clone(),
+                    mix_out,
+                    waiting: Some((Instant::now(), left)),
+                    outro,
+                });
                 current = 0;
                 status.live_gen.store(0, Ordering::Release);
                 prepared_seek = Prepared::default();
@@ -2955,6 +3295,7 @@ fn run(
             }
             Ok(cmd @ (AudioCmd::Stop | AudioCmd::StopAt(_) | AudioCmd::Handoff)) => {
                 if !matches!(cmd, AudioCmd::Handoff) {
+                    active_handoff_mix = None;
                     status.preview_seq.fetch_add(1, Ordering::Relaxed);
                     end_preview(&mut preview, &mut leaving, &status);
                 }
@@ -2985,9 +3326,20 @@ fn run(
                     }
                     log::debug!("audio: skipped mid-crossfade, cutting over");
                     if current != 0 && !player.is_paused() && !player.empty() {
+                        active_handoff_mix = None;
                         fade_out.store(QUICK_FADE_MS, Ordering::Relaxed);
                         let old = std::mem::replace(&mut player, Player::connect_new(&output.mixer));
-                        fading.push(Fading { player: old, shared: shared.take(), norm: norm.clone(), out: fade_out.clone(), waiting: None, outro: false });
+                        fading.push(Fading {
+                            player: old,
+                            shared: shared.take(),
+                            norm: norm.clone(),
+                            out: fade_out.clone(),
+                            mix_out_seq: mix_out_seq.clone(),
+                            mix_out_slot: mix_out_slot.clone(),
+                            mix_out: None,
+                            waiting: None,
+                            outro: false,
+                        });
                     } else {
                         clear(&mut player, &output);
                     }
@@ -3198,7 +3550,7 @@ fn run(
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
         }
 
-        if preview.as_ref().is_some_and(|p| p.player.empty()) {
+        if preview.as_ref().is_some_and(|p| p.player.empty() && p.extra.as_ref().is_none_or(|(e, _)| e.empty())) {
             play_on = end_preview(&mut preview, &mut leaving, &status);
             wake();
         }
@@ -3378,7 +3730,12 @@ fn run(
             // it's known). (The fade's in real time: more of the song when faster.) Not a
             // podcast feed's file: the ads its host puts in make it run longer than YouTube
             // Music's length, so it plays to its real end.
-            let crossfade = Duration::from_millis(status.crossfade_ms.load(Ordering::Relaxed) as u64).mul_f32(speed.get());
+            let mix_lead = next_mix.as_ref().map(|m| Duration::from_millis(m.outro_cue_ms.max(m.overlap_ms) as u64)).unwrap_or(Duration::ZERO);
+            let crossfade = if !mix_lead.is_zero() {
+                mix_lead.mul_f32(speed.get())
+            } else {
+                Duration::from_millis(status.crossfade_ms.load(Ordering::Relaxed) as u64).mul_f32(speed.get())
+            };
             let fades = !crossfade.is_zero() && shared.as_ref().is_some_and(|s| s.error().is_none() && !s.feed && !s.is_live());
             // Where its music ends is looked for a while before, once it's all here: a
             // second decoder then never waits on (or steers) the download. (Long mixes,
@@ -3405,8 +3762,8 @@ fn run(
                 && !status.stop_at_end.load(Ordering::Relaxed)
                 // A song with hardly any music before its silence crossfades from its
                 // end, as before.
-                && let Some(end) = music_end(length, tail_known(&tail)).filter(|e| *e > crossfade * 2).or(length)
-                && end > crossfade * 2
+                && let Some(end) = music_end(length, tail_known(&tail)).filter(|e| *e > crossfade).or(length)
+                && end > crossfade
                 && pos + crossfade >= end
             {
                 ending_sent = true;
@@ -4199,6 +4556,9 @@ mod tests {
             shared: None,
             norm: Arc::new(AtomicU32::new(1f32.to_bits())),
             out: Arc::new(AtomicU32::new(0)),
+            mix_out_seq: Arc::new(AtomicU32::new(0)),
+            mix_out_slot: Arc::new(std::sync::Mutex::new(None)),
+            mix_out: None,
             waiting: Some((Instant::now(), Some(Duration::from_secs(left)))),
             outro,
         };

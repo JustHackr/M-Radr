@@ -8670,7 +8670,7 @@ dependencies = [
 
 [[package]]
 name = "ytm-rs"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -8728,6 +8728,7 @@ dependencies = [
  "rquickjs",
  "rubato",
  "rusqlite",
+ "rustfft",
  "rusty-opus",
  "rusty_mp3",
  "serde",

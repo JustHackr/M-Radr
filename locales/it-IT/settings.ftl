@@ -373,7 +373,6 @@ settings-accent-coloured-controls-desc = Applica il colore d’accento al pulsan
 settings-always-show-seek-knob = Mostra sempre l’indicatore di avanzamento
 settings-always-show-seek-knob-desc = Nei temi che lo prevedono, l’indicatore resta visibile anche quando il puntatore non è sulla barra di avanzamento.
 settings-waveform-seek-bar = Barra di avanzamento con forma d’onda
-settings-waveform-seek-bar-desc = Mostra l’intensità del brano lungo la linea di avanzamento in In riproduzione, e altrove quando passi il puntatore sulla linea. Appare dopo il download del brano.
 settings-quality-badge = Qualità accanto al nome del brano
 settings-quality-badge-desc = Mostra il badge della qualità audio accanto al titolo del brano invece che nell’intestazione di In riproduzione.
 settings-centered-search-bar = Barra di ricerca centrata

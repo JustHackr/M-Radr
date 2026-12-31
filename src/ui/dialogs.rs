@@ -371,6 +371,14 @@ impl App {
             }
             return;
         }
+        if matches!(self.dialog, Some(Dialog::MixTransition(_)))
+            && let Some(Dialog::MixTransition(mut editor)) = self.dialog.take()
+        {
+            if !editor.show(self, ctx) {
+                self.dialog = Some(Dialog::MixTransition(editor));
+            }
+            return;
+        }
         let Some(mut dialog) = self.dialog.take() else { return };
         let accent = self.accent_color();
         // The lyrics search is a fixed-size window rather than a modal: its body changes
@@ -425,6 +433,7 @@ impl App {
             }
             Dialog::ManualLyrics(_) => crate::tr!("dialog-lyrics-title"),
             Dialog::AlbumCover(_) => crate::tr!("ui-preview-album-cover"),
+            Dialog::MixTransition(_) => "Edit Mix Transition",
         }.to_owned();
         // A distinct area id per dialog kind. egui keeps an area's previous size when its
         // content shrinks, so a small dialog opened after a big one (the duplicates
@@ -449,7 +458,7 @@ impl App {
                 Dialog::Description { .. } => 8,
                 Dialog::ManualLyrics(_) => 9,
                 Dialog::ThemeUpdates(_) => 10,
-                Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearRecognized | Dialog::PairPhone | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) => 6,
+                Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearRecognized | Dialog::PairPhone | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) | Dialog::MixTransition(_) => 6,
             },
         ));
         // The same modal card as "Delete playlist?" and the update dialog.
@@ -590,7 +599,7 @@ impl App {
                     }
                     Dialog::Description { text, .. } => done = description_dialog(ui, text),
                     Dialog::ThemeUpdates(asked) => done = self.theme_updates_dialog(ui, asked, accent),
-                    Dialog::ManualLyrics(_) | Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearRecognized | Dialog::PairPhone | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) => unreachable!("drawn on their own, above"),
+                    Dialog::ManualLyrics(_) | Dialog::ConfirmDelete { .. } | Dialog::ConfirmDeleteUpload { .. } | Dialog::ConfirmClearCache | Dialog::ConfirmClearHistory | Dialog::ConfirmClearRecognized | Dialog::PairPhone | Dialog::ConfirmSource(_) | Dialog::ConfirmTheme(_) | Dialog::AlbumCover(_) | Dialog::MixTransition(_) => unreachable!("drawn on their own, above"),
                 }
             });
         });
@@ -1426,7 +1435,7 @@ fn question(ctx: &egui::Context, heading: &str, body: &str, label: &str, accent:
 
 /// Whether `modal` was closed without an answer. Escape is for the one on top only: under
 /// another, it stays.
-fn dismissed<T>(modal: &egui::ModalResponse<T>) -> bool {
+pub(super) fn dismissed<T>(modal: &egui::ModalResponse<T>) -> bool {
     modal.should_close() || modal.is_top_modal && modal.response.ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
