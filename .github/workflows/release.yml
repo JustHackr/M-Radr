@@ -1,10 +1,9 @@
 name: Release
 
-# Builds an installer and a portable download for every platform from the tagged source:
-# Windows (setup exe and portable zip, x64 and ARM64), Linux (install.sh tarball, .deb, .rpm, AppImage,
-# portable tarball, and an Arch .pkg.tar.zst when it builds) and macOS (disk image and portable zip, Apple silicon and Intel), then attaches them all to the GitHub release for that tag,
-# each under two names: aeri-..., and ytm-rs-..., the app's name before, which copies from
-# then update from. Only the AppImage, .rpm and Arch package may be missing.
+# Builds the essential installer/package downloads for every platform from the tagged source:
+# - Windows: setup .exe (x64)
+# - macOS: .dmg installers (Apple Silicon aarch64 & Intel x86_64)
+# - Linux: .deb (Debian/Ubuntu), AppImage, and install.sh tarball (x86_64)
 # Releases are written as drafts (with notes) and published here only once every
 # file is attached, so the app's updater, which reads the published releases, never
 # sees one without them. If no release exists yet, one is created as a draft to be
@@ -79,26 +78,11 @@ jobs:
           key=${!name}
           [ -n "${key//[[:space:]]/}" ] || { echo "::error::the secret $name isn't set"; exit 1; }
 
-  # One job per architecture, side by side: each build takes most of the job.
-  # ARM64 is cross-compiled on the x64 runner, whose Visual Studio has the ARM64 tools.
   windows:
     needs: prepare
     if: needs.prepare.outputs.skip != 'true'
     runs-on: windows-latest
-    strategy:
-      matrix:
-        include:
-          - name: x64
-            target: ""
-            bin: target\release
-            iscc: ""
-            suffix: ""
-          - name: arm64
-            target: aarch64-pc-windows-msvc
-            bin: target\aarch64-pc-windows-msvc\release
-            iscc: /DArm64
-            suffix: -arm64
-    name: windows (${{ matrix.name }})
+    name: windows (x64)
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       YTM_VERSION: ${{ needs.prepare.outputs.version }}
@@ -110,11 +94,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
-          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.name }}
+          key: x64
 
       - name: Check versions match
         shell: bash
@@ -127,38 +110,23 @@ jobs:
             echo "tag $GITHUB_REF_NAME does not match v$cargo_ver"; exit 1
           fi
 
-      # x64 builds for the runner itself, into target\release, where the installer
-      # script looks for it.
       - name: Build
         env:
-          # For this step alone, as in the other jobs: build.rs puts it in the binary. Empty if
-          # this kind of release has none, never the other's.
           LYRICS_PROXY_KEY: ${{ needs.prepare.outputs.nightly != '' && secrets.LYRICS_PROXY_KEY_DESKTOP_NIGHTLY || needs.prepare.outputs.nightly == '' && secrets.LYRICS_PROXY_KEY_DESKTOP_STABLE || '' }}
-        run: cargo build --release --locked ${{ matrix.target && format('--target {0}', matrix.target) }}
+        run: cargo build --release --locked
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
       - name: Build installer
         run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q ${{ matrix.iscc }} "/DAppVersion=$env:VERSION" installer\ytm-rs.iss
-          if ($LASTEXITCODE) { exit 1 }
-
-      # The portable zip: the exe, the marker that makes it portable, README and LICENSE.
-      - name: Build portable zip
-        run: |
-          $out = "installer\Output\portable${{ matrix.suffix }}"
-          New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item "${{ matrix.bin }}\ytm-rs.exe", installer\portable.txt, README.md, LICENSE $out
-          & "$env:SystemRoot\System32\tar.exe" -a -c -f "installer\Output\m-radr-portable-$env:VERSION${{ matrix.suffix }}.zip" -C $out ytm-rs.exe portable.txt README.md LICENSE
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=$env:VERSION" installer\ytm-rs.iss
           if ($LASTEXITCODE) { exit 1 }
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: windows-${{ matrix.name }}
-          path: |
-            installer/Output/m-radr-setup-${{ env.VERSION }}${{ matrix.suffix }}.exe
-            installer/Output/m-radr-portable-${{ env.VERSION }}${{ matrix.suffix }}.zip
+          name: windows-x64
+          path: installer/Output/m-radr-setup-${{ env.VERSION }}.exe
           if-no-files-found: error
 
   linux:
@@ -202,11 +170,8 @@ jobs:
           needed=$(readelf -d target/release/ytm-rs)
           ! grep -E 'NEEDED.*lib(ssl|crypto)' <<< "$needed"
 
-      # The installer tarball: the binary, install.sh with the launcher and icon it
-      # installs, README and LICENSE. The portable one: the binary, the marker that makes
-      # it portable, README and LICENSE. The updater on Linux reads them too. Both also
-      # have the license of the OpenSSL built into the binary.
-      - name: Build tarballs
+      # The installer tarball: the binary, install.sh with the launcher and icon it installs.
+      - name: Build tarball
         run: |
           dir="m-radr-$VERSION-linux-x86_64"
           mkdir -p "out/$dir"
@@ -214,23 +179,12 @@ jobs:
           cp assets/icon/icon.png "out/$dir/ytm-rs.png"
           chmod 755 "out/$dir/ytm-rs" "out/$dir/install.sh"
           tar -czf "out/$dir.tar.gz" -C out "$dir"
-          dir="m-radr-portable-$VERSION-linux-x86_64"
-          mkdir -p "out/$dir"
-          cp target/release/ytm-rs linux/portable.txt README.md LICENSE linux/LICENSE-openssl.txt "out/$dir/"
-          chmod 755 "out/$dir/ytm-rs"
-          tar -czf "out/$dir.tar.gz" -C out "$dir"
 
-      # The .deb (aeri_<version>_amd64.deb, a nightly's as <version>+nightly.<date>, the
-      # version as copies before 0.4.1 look for it; see linux/deb.sh),
-      # which installs over the last one. It tells you about new versions rather than
-      # updating itself.
+      # The .deb (Debian / Ubuntu).
       - name: Build the .deb
         run: sh linux/deb.sh target/release/ytm-rs "$VERSION" out
 
-      # The AppImage (aeri-<version>-linux-x86_64.AppImage): the same binary in one
-      # file, on the system's libraries as the tarballs are. It tells you about new
-      # versions rather than updating itself. appimagetool and the runtime it puts in
-      # front are pinned and checked. If this fails, the release goes ahead without it.
+      # The AppImage (universal Linux binary).
       - name: Build the AppImage
         continue-on-error: true
         env:
@@ -243,127 +197,7 @@ jobs:
           get tools/runtime.LICENSE https://raw.githubusercontent.com/AppImage/type2-runtime/$RUNTIME_TAG/LICENSE
           printf '%s  %s\n' \
             ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 tools/appimagetool \
-            2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d tools/runtime             aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1 tools/runtime.LICENSE | sha256sum -c
-          chmod 755 tools/appimagetool
-          APPIMAGETOOL=$PWD/tools/appimagetool APPIMAGE_RUNTIME=$PWD/tools/runtime APPIMAGE_RUNTIME_LICENSE=$PWD/tools/runtime.LICENSE APPIMAGE_RUNTIME_TAG=$RUNTIME_TAG             sh linux/appimage.sh target/release/ytm-rs "$VERSION" out
-
-      # The .rpm (aeri-<version>-1.x86_64.rpm, a nightly's as <version>.nightly.<date>;
-      # see linux/rpm.sh) for Fedora, openSUSE and their derivatives: the same binary,
-      # packaged in fedora:latest, then installed in a clean one to check that every
-      # library it asks for is found; only then does it join the other files. It tells you
-      # about new versions rather than updating itself. fedora:latest moves under it: if
-      # this fails, the release goes ahead without it.
-      - name: Build the .rpm
-        continue-on-error: true
-        run: |
-          docker run --rm -v "$PWD:/src" -w /src fedora:latest \
-            sh -c 'dnf install -yq rpm-build && sh linux/rpm.sh target/release/ytm-rs "$0" rpm-out' "$VERSION"
-          docker run --rm -v "$PWD/rpm-out:/out:ro" fedora:latest \
-            sh -c 'dnf install -yq /out/*.rpm && libs=$(ldd /usr/lib/ytm-rs/ytm-rs) && ! echo "$libs" | grep "not found"'
-          cp rpm-out/m-radr-*.x86_64.rpm out/
-
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: linux
-          path: |
-            out/m-radr-${{ env.VERSION }}-linux-x86_64.tar.gz
-            out/m-radr-portable-${{ env.VERSION }}-linux-x86_64.tar.gz
-            out/m-radr_*_amd64.deb
-            out/m-radr-*.x86_64.rpm
-            out/m-radr-${{ env.VERSION }}-linux-x86_64.AppImage
-          if-no-files-found: error
-
-  # Built on archlinux:latest, which moves under it: if this fails, the release and the
-  # nightly still go out, just without the Arch package.
-  arch:
-    needs: prepare
-    if: needs.prepare.outputs.skip != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    continue-on-error: true
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-      YTM_VERSION: ${{ needs.prepare.outputs.version }}
-      YTM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-      YTM_LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      # Build against Arch's current libraries, rather than repackaging the
-      # Ubuntu binary. makepkg produces a pacman-installable .pkg.tar.zst
-      # (aeri-<version>-1-x86_64.pkg.tar.zst, a nightly's as <version>.nightly.<date>, the
-      # version as copies before 0.4.1 look for it; see linux/arch.sh),
-      # which tells you about new versions rather than updating itself.
-      - name: Build the Arch package
-        env:
-          LYRICS_PROXY_KEY: ${{ needs.prepare.outputs.nightly != '' && secrets.LYRICS_PROXY_KEY_DESKTOP_NIGHTLY || needs.prepare.outputs.nightly == '' && secrets.LYRICS_PROXY_KEY_DESKTOP_STABLE || '' }}
-        run: |
-          docker run --rm \
-            -v "$PWD:/src" -w /src \
-            -e YTM_VERSION \
-            -e YTM_LASTFM_API_KEY -e YTM_LASTFM_API_SECRET \
-            -e LYRICS_PROXY_KEY \
-            archlinux:latest bash linux/arch.sh "$VERSION"
-
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: arch
-          path: out/m-radr-*-x86_64.pkg.tar.zst
-          if-no-files-found: error
-          compression-level: 0
-
-  # Native ARM64 Linux AppImage (aeri-<version>-linux-aarch64.AppImage). Optional so a
-  # failure here never holds up the release or nightly for other platforms.
-  linux-arm64:
-    needs: prepare
-    if: needs.prepare.outputs.skip != 'true'
-    # The oldest supported Ubuntu ARM runner, so the binary runs on older glibc (e.g. Debian 12) too.
-    runs-on: ubuntu-22.04-arm
-    timeout-minutes: 120
-    continue-on-error: true
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-      YTM_VERSION: ${{ needs.prepare.outputs.version }}
-      YTM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-      YTM_LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Install libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev libdbus-1-dev
-
-      - name: Build
-        env:
-          LYRICS_PROXY_KEY: ${{ needs.prepare.outputs.nightly != '' && secrets.LYRICS_PROXY_KEY_DESKTOP_NIGHTLY || needs.prepare.outputs.nightly == '' && secrets.LYRICS_PROXY_KEY_DESKTOP_STABLE || '' }}
-        run: cargo build --release --locked
-
-      # OpenSSL is built in (Cargo.toml, #496): a system libssl.so.3 it needed would keep
-      # the AppImage from starting where there's none.
-      - name: Check it doesn't link the system's OpenSSL
-        run: |
-          needed=$(readelf -d target/release/ytm-rs)
-          ! grep -E 'NEEDED.*lib(ssl|crypto)' <<< "$needed"
-
-      - name: Build the aarch64 AppImage
-        env:
-          RUNTIME_TAG: "20251108"
-        run: |
-          mkdir -p tools
-          get() { curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 -o "$1" "$2"; }
-          get tools/appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-aarch64.AppImage
-          get tools/runtime https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME_TAG/runtime-aarch64
-          get tools/runtime.LICENSE https://raw.githubusercontent.com/AppImage/type2-runtime/$RUNTIME_TAG/LICENSE
-          printf '%s  %s\n' \
-            f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 tools/appimagetool \
-            00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 tools/runtime \
+            2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d tools/runtime \
             aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1 tools/runtime.LICENSE | sha256sum -c
           chmod 755 tools/appimagetool
           APPIMAGETOOL=$PWD/tools/appimagetool APPIMAGE_RUNTIME=$PWD/tools/runtime APPIMAGE_RUNTIME_LICENSE=$PWD/tools/runtime.LICENSE APPIMAGE_RUNTIME_TAG=$RUNTIME_TAG \
@@ -371,8 +205,11 @@ jobs:
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: linux-arm64
-          path: out/m-radr-${{ env.VERSION }}-linux-aarch64.AppImage
+          name: linux
+          path: |
+            out/m-radr-${{ env.VERSION }}-linux-x86_64.tar.gz
+            out/m-radr_*_amd64.deb
+            out/m-radr-${{ env.VERSION }}-linux-x86_64.AppImage
           if-no-files-found: error
 
   # One job per architecture, side by side, as on Windows. Both run on the Apple
@@ -414,10 +251,8 @@ jobs:
           LYRICS_PROXY_KEY: ${{ needs.prepare.outputs.nightly != '' && secrets.LYRICS_PROXY_KEY_DESKTOP_NIGHTLY || needs.prepare.outputs.nightly == '' && secrets.LYRICS_PROXY_KEY_DESKTOP_STABLE || '' }}
         run: cargo build --release --locked --target ${{ matrix.arch }}-apple-darwin
 
-      # The installer: a disk image with the app and an Applications link to drag it
-      # to. And the portable zip: the app with the portable marker, README and LICENSE.
-      # The updater on macOS reads them too.
-      - name: Build installer and portable zip
+      # The installer: a disk image with the app and an Applications link to drag it to.
+      - name: Build installer
         env:
           ARCH: ${{ matrix.arch }}
         run: |
@@ -433,31 +268,22 @@ jobs:
             sleep 10
           done
           [ -f "$dmg" ]
-          dir="m-radr-portable-$VERSION-macos-$ARCH"
-          mkdir -p "out/$dir"
-          sh macos/bundle.sh "$bin" "$VERSION" "out/$dir" portable
-          cp README.md LICENSE "out/$dir/"
-          ditto -c -k --norsrc --keepParent "out/$dir" "out/$dir.zip"
 
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: macos-${{ matrix.arch }}
-          path: |
-            out/m-radr-setup-${{ env.VERSION }}-macos-${{ matrix.arch }}.dmg
-            out/m-radr-portable-${{ env.VERSION }}-macos-${{ matrix.arch }}.zip
+          path: out/m-radr-setup-${{ env.VERSION }}-macos-${{ matrix.arch }}.dmg
           if-no-files-found: error
 
-  # Waits for the Arch and ARM64 AppImage builds, but goes ahead without them if they failed.
   attach:
     if: >-
       !cancelled() && github.ref_type == 'tag' && needs.prepare.outputs.nightly == '' &&
       needs.windows.result == 'success' && needs.linux.result == 'success' && needs.macos.result == 'success'
-    needs: [prepare, windows, linux, linux-arm64, arch, macos]
+    needs: [prepare, windows, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      # Only for the script below: the token isn't left in the checkout.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -467,9 +293,7 @@ jobs:
           path: files
           merge-multiple: true
 
-      # Each file under the app's name and its old one, which copies from before the rename
-      # update from; stops here if one is missing that the release can't do without.
-      - name: Check the files and add their old names
+      - name: Check the files
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: bash .github/scripts/release-files.sh "$VERSION" files
@@ -479,20 +303,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HOLD_LATEST: ${{ vars.HOLD_LATEST }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           ls -l files
+          printf '%s\n' \
+            "### Downloads" \
+            "| Platform | File | Notes |" \
+            "| --- | --- | --- |" \
+            "| **Windows** | \`m-radr-setup-${VERSION}.exe\` | 64-bit Windows installer |" \
+            "| **macOS (Apple Silicon)** | \`m-radr-setup-${VERSION}-macos-aarch64.dmg\` | M1 / M2 / M3 / M4 Macs |" \
+            "| **macOS (Intel)** | \`m-radr-setup-${VERSION}-macos-x86_64.dmg\` | Intel Macs |" \
+            "| **Linux (Debian / Ubuntu)** | \`m-radr_${VERSION}_amd64.deb\` | \`sudo apt install ./m-radr_${VERSION}_amd64.deb\` |" \
+            "| **Linux (Universal)** | \`m-radr-${VERSION}-linux-x86_64.AppImage\` | \`chmod +x\` & run |" \
+            "| **Linux (Quick install)** | \`m-radr-${VERSION}-linux-x86_64.tar.gz\` | Used by \`install.sh\` & auto-updater |" \
+            > notes.md
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" files/* --clobber
-            gh release edit "$GITHUB_REF_NAME" --draft=false --latest="$([ -n "$HOLD_LATEST" ] && echo false || echo true)"
+            gh release edit "$GITHUB_REF_NAME" --draft=false --notes-file notes.md --latest="$([ -n "$HOLD_LATEST" ] && echo false || echo true)"
           else
-            gh release create "$GITHUB_REF_NAME" files/* --title "M-Radr ${GITHUB_REF_NAME#v}" --generate-notes
+            gh release create "$GITHUB_REF_NAME" files/* --title "M-Radr ${GITHUB_REF_NAME#v}" --notes-file notes.md
           fi
 
   nightly:
     if: >-
       !cancelled() && needs.prepare.outputs.nightly != '' &&
       needs.windows.result == 'success' && needs.linux.result == 'success' && needs.macos.result == 'success'
-    needs: [prepare, windows, linux, linux-arm64, arch, macos]
+    needs: [prepare, windows, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

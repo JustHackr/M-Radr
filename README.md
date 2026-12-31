@@ -113,18 +113,17 @@ Prebuilt binaries and installers for **Windows**, **macOS**, and **Linux** are p
 If GitHub API rate limits update checks on a shared IP/VPN, create a public-only [personal access token](https://github.com/settings/personal-access-tokens/new) and set `YTM_GITHUB_TOKEN`.
 
 <details open>
-<summary><b>Windows (x64 & ARM64)</b></summary>
+<summary><b>Windows</b></summary>
 
-Download `m-radr-setup-<version>.exe` (Intel/AMD 64-bit) or `m-radr-setup-<version>-arm64.exe` (Windows on ARM) from the [latest release](https://github.com/JustHackr/M-Radr/releases/latest) and run it.
+Download `m-radr-setup-<version>.exe` from the [latest release](https://github.com/JustHackr/M-Radr/releases/latest) and run it.
 
 - Installs for the current user with no administrator prompt required.
 - Adds a Start menu shortcut and Windows Settings uninstall entry.
-- Portable build: download `m-radr-portable-<version>.zip` (or `-arm64.zip`), extract anywhere, and run `ytm-rs.exe` (settings are stored alongside it while `portable.txt` is present).
 
 </details>
 
 <details open>
-<summary><b>Linux (x86_64 & ARM64)</b></summary>
+<summary><b>Linux</b></summary>
 
 **Quick user install script (self-updating):**
 
@@ -134,29 +133,19 @@ curl -fsSL https://raw.githubusercontent.com/JustHackr/M-Radr/main/linux/install
 
 This installs M-Radr in `~/.local/lib/ytm-rs` with a `ytm-rs` command and desktop menu entry, and installs missing runtime dependencies (`webkit2gtk-4.1`, `gtk3`, `alsa`, `libxkbcommon-x11`, `gst-plugins-good`, `desktop-file-utils`). To uninstall: `~/.local/lib/ytm-rs/install.sh --uninstall`.
 
-**Distribution packages (from the [latest release](https://github.com/JustHackr/M-Radr/releases/latest)):**
+**Packages (from the [latest release](https://github.com/JustHackr/M-Radr/releases/latest)):**
 
 - **Debian / Ubuntu:**
   ```sh
   sudo apt install ./m-radr_<version>_amd64.deb
   ```
-- **Arch Linux:**
-  ```sh
-  sudo pacman -U ./m-radr-<version>-1-x86_64.pkg.tar.zst
-  ```
-- **Fedora / openSUSE:**
-  ```sh
-  sudo dnf install ./m-radr-<version>-1.x86_64.rpm
-  # openSUSE: sudo zypper install --allow-unsigned-rpm ./m-radr-<version>-1.x86_64.rpm
-  ```
-- **AppImage (`x86_64` and `aarch64`, glibc 2.35+):**
+- **AppImage (`x86_64`, glibc 2.35+):**
   ```sh
   chmod +x m-radr-<version>-linux-x86_64.AppImage
   ./m-radr-<version>-linux-x86_64.AppImage
   ```
-- **Portable tarball:** extract `m-radr-portable-<version>-linux-x86_64.tar.gz` and run `./ytm-rs`.
 
-For Aeri Link local phone pairing, allow TCP port `26541` on your firewall (`sudo ufw allow 26541/tcp` or `sudo firewall-cmd --permanent --add-port=26541/tcp && sudo firewall-cmd --reload`).
+For M-Radr Link local phone pairing, allow TCP port `26541` on your firewall (`sudo ufw allow 26541/tcp` or `sudo firewall-cmd --permanent --add-port=26541/tcp && sudo firewall-cmd --reload`).
 
 </details>
 
