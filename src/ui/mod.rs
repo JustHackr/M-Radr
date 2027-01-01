@@ -3658,16 +3658,25 @@ impl eframe::App for App {
             let side_margin = egui::Margin { left: 14, right: 14, top: titlebar::top_margin(16, 32.0) + below, bottom: 16 };
             let border = egui::Stroke::new(if app_style.sidebar_border > 0.0 { 1.0 } else { 0.0 }, theme::glass(app_style.sidebar_border));
             let wp_side_fill = theme::with_alpha(look.solid(), self.theme_custom.panel_alpha.clamp(0.45, 0.96));
-            let side_frame = match app_style.sidebar {
-                SidebarStyle::Glass => egui::Frame::new().fill(theme::panel(side_alpha)).inner_margin(side_margin),
-                SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
-                SidebarStyle::Solid => egui::Frame::new().fill(if has_wp { wp_side_fill } else { look.solid() }).stroke(border).inner_margin(side_margin),
-                SidebarStyle::Floating => egui::Frame::new()
-                    .fill(theme::panel(side_alpha.max(0.3)))
-                    .stroke(egui::Stroke::new(1.0, theme::glass_panel(0.08)))
-                    .corner_radius(egui::CornerRadius::same(theme::panel_radius().max(12)))
-                    .outer_margin(egui::Margin { left: 10, right: 4, top: 10 + below, bottom: 10 })
-                    .inner_margin(egui::Margin::symmetric(12, 14)),
+            let side_frame = if skin_now == skin::ActiveSkin::Persona4 {
+                egui::Frame::new()
+                    .fill(wp_side_fill)
+                    .stroke(egui::Stroke::new(1.5, theme::with_alpha(self.accent_color(), 0.55)))
+                    .corner_radius(egui::CornerRadius::same(14))
+                    .outer_margin(egui::Margin { left: 10, right: 6, top: 10 + below, bottom: 10 })
+                    .inner_margin(egui::Margin::symmetric(12, 14))
+            } else {
+                match app_style.sidebar {
+                    SidebarStyle::Glass => egui::Frame::new().fill(theme::panel(side_alpha)).inner_margin(side_margin),
+                    SidebarStyle::Transparent => egui::Frame::new().inner_margin(side_margin),
+                    SidebarStyle::Solid => egui::Frame::new().fill(if has_wp { wp_side_fill } else { look.solid() }).stroke(border).inner_margin(side_margin),
+                    SidebarStyle::Floating => egui::Frame::new()
+                        .fill(theme::panel(side_alpha.max(0.3)))
+                        .stroke(egui::Stroke::new(1.0, theme::glass_panel(0.08)))
+                        .corner_radius(egui::CornerRadius::same(theme::panel_radius().max(12)))
+                        .outer_margin(egui::Margin { left: 10, right: 4, top: 10 + below, bottom: 10 })
+                        .inner_margin(egui::Margin::symmetric(12, 14)),
+                }
             };
             // As wide as it's drawn: the rail's width once collapsed.
             let full_side = shell::sidebar_w(self, &ctx);
@@ -3751,12 +3760,12 @@ impl eframe::App for App {
                 side_foot = Some(side.response.rect.with_min_y(screen.bottom() - self.bar_height()));
             }
             let sheet = if tv_on {
-                (theme::with_alpha(look.solid(), self.theme_custom.panel_alpha.clamp(0.55, 0.96)), 20)
+                (Color32::TRANSPARENT, 0)
             } else {
                 app_style.sheet.map_or((Color32::TRANSPARENT, 0), |[a, r]| (theme::glass(a), r as u8))
             };
             let central_margin = if tv_on {
-                egui::Margin { left: 26, right: 20, top: titlebar::top_margin(30, 42.0), bottom: 48 }
+                egui::Margin { left: 14, right: 10, top: titlebar::top_margin(12, 42.0), bottom: 8 }
             } else {
                 egui::Margin { left: 28, right: 0, top: titlebar::top_margin(14, 42.0), bottom: 0 }
             };
@@ -3764,17 +3773,38 @@ impl eframe::App for App {
                 .frame(egui::Frame::new().fill(sheet.0).corner_radius(egui::CornerRadius { nw: sheet.1, ne: 0, sw: 0, se: 0 }).inner_margin(central_margin))
                 .show(ui, |ui| {
                     let glass = crate::shader::glass_ready() && !light;
-                    let under_top = glass && app_style.glass.top_bar.is_some();
-                    let under_bar = glass && app_style.glass.bar.is_some() && floating_slot.is_some();
+                    let under_top = glass && app_style.glass.top_bar.is_some() && !tv_on;
+                    let under_bar = glass && app_style.glass.bar.is_some() && floating_slot.is_some() && !tv_on;
                     // The page is one place in either arrangement, so where it's scrolled to (and
                     // the rest of what it remembers) stays when a theme switches between them.
                     let page_id = egui::Id::unique("main-page");
+                    if tv_on {
+                        self.page_insets = [0.0, 0.0];
+                        let back = shell::top_bar(self, ui);
+                        ui.add_space(10.0);
+                        let tv_outer = ui.available_rect_before_wrap();
+                        let tv_screen = egui::Rect::from_min_max(
+                            egui::pos2(tv_outer.left() + 14.0, tv_outer.top() + 26.0),
+                            egui::pos2(tv_outer.right() - 14.0, tv_outer.bottom() - 38.0),
+                        );
+                        if tv_screen.width() > 80.0 && tv_screen.height() > 80.0 {
+                            let screen_fill = theme::with_alpha(look.solid(), self.theme_custom.panel_alpha.clamp(0.55, 0.96));
+                            ui.painter().rect_filled(tv_screen, 14.0, screen_fill);
+                            let page_rect = tv_screen.shrink2(egui::vec2(14.0, 10.0));
+                            let mut page_ui = ui.new_child(egui::UiBuilder::new().scope_id(page_id).max_rect(page_rect));
+                            page_ui.set_clip_rect(tv_screen);
+                            pages::page(self, &mut page_ui, now);
+                            return (back, Some((tv_outer, tv_screen)));
+                        }
+                        ui.scope_builder(egui::UiBuilder::new().scope_id(page_id), |ui| pages::page(self, ui, now));
+                        return (back, None);
+                    }
                     if !under_top && !under_bar {
                         self.page_insets = [0.0, 0.0];
                         let back = shell::top_bar(self, ui);
                         ui.add_space(6.0);
                         ui.scope_builder(egui::UiBuilder::new().scope_id(page_id), |ui| pages::page(self, ui, now));
-                        return back;
+                        return (back, None);
                     }
                     // The page first, running under the glass, then what's over it.
                     let panel = ui.max_rect();
@@ -3794,22 +3824,16 @@ impl eframe::App for App {
                     }
                     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(panel));
                     row.set_clip_rect(egui::Rect::from_min_max(screen.min, panel.max));
-                    shell::top_bar(self, &mut row)
+                    (shell::top_bar(self, &mut row), None)
                 });
             #[cfg(target_os = "macos")]
             {
                 let open_right = side.response.rect.left() + full_side - f32::from(side_frame.outer_margin.right);
-                let r = titlebar::sidebar_button_rect(&ctx, open_right, _content.inner, collapse);
+                let r = titlebar::sidebar_button_rect(&ctx, open_right, _content.inner.0, collapse);
                 shell::macos_sidebar_button(self, ui, r);
             }
             if tv_on {
-                let outer = _content.response.rect;
-                let top_inset = titlebar::top_margin(24, 42.0) as f32;
-                let screen_r = egui::Rect::from_min_max(
-                    egui::pos2(outer.left() + 18.0, outer.top() + top_inset),
-                    egui::pos2(outer.right() - 14.0, outer.bottom() - 40.0),
-                );
-                p4_tv_boxes = Some((outer, screen_r));
+                p4_tv_boxes = _content.inner.1;
             }
         }
         if let Some(r) = floating_slot.map(|r| r.translate(tucked)) {

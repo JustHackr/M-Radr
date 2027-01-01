@@ -21,7 +21,7 @@ use egui::{
 };
 
 use super::visualizer_3ds::AudioFeatures;
-use crate::theme::{self};
+use crate::theme::{self, icon};
 
 // ------------------------------------------------------------------ Upstream Embedded Assets
 
@@ -675,15 +675,43 @@ pub fn arcana_for_track(id: &str) -> (&'static str, &'static str) {
 
 // ------------------------------------------------------------------ Shared Stripes & Helpers
 
-fn paint_diagonal_stripes(painter: &Painter, rect: Rect, clip_radius: CornerRadius, color: Color32, step: f32, width: f32) {
-    let clip = painter.with_clip_rect(rect);
-    let _ = clip_radius;
-    let span = rect.height() + rect.width();
-    let mut x = rect.left() - rect.height();
-    while x < rect.right() + span {
-        clip.line_segment([pos2(x, rect.bottom()), pos2(x + rect.height(), rect.top())], Stroke::new(width, color));
-        x += step;
+fn diagonal_stripe_tex(painter: &Painter) -> TextureHandle {
+    let ctx = painter.ctx();
+    let key = egui::Id::unique("skin-diag-tile-32");
+    if let Some(h) = ctx.data(|d| d.get_temp::<TextureHandle>(key)) {
+        return h;
     }
+    const N: usize = 32;
+    let mut pixels = Vec::with_capacity(N * N);
+    for y in 0..N {
+        for x in 0..N {
+            // Seamless 45-degree stripe with 1px soft edge
+            let d = ((x + N - y) % N) as f32;
+            let dist = (d - N as f32 * 0.5).abs().min(N as f32 - (d - N as f32 * 0.5).abs());
+            let stripe_half = N as f32 * 0.17;
+            let cov = (stripe_half + 0.8 - dist).clamp(0.0, 1.0);
+            let a = (cov * 255.0).round() as u8;
+            pixels.push(Color32::from_rgba_unmultiplied(255, 255, 255, a));
+        }
+    }
+    let ci = ColorImage::new([N, N], pixels);
+    let opts = TextureOptions {
+        wrap_mode: egui::TextureWrapMode::Repeat,
+        ..TextureOptions::LINEAR
+    };
+    let h = ctx.load_texture("skin-diag-tile-32", ci, opts);
+    ctx.data_mut(|d| d.insert_temp(key, h.clone()));
+    h
+}
+
+fn paint_diagonal_stripes(painter: &Painter, rect: Rect, clip_radius: CornerRadius, color: Color32, step: f32, _width: f32) {
+    if rect.width() <= 1.0 || rect.height() <= 1.0 || color.a() == 0 {
+        return;
+    }
+    let tex = diagonal_stripe_tex(painter);
+    let tile_px = (step * std::f32::consts::SQRT_2).max(8.0);
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(rect.width() / tile_px, rect.height() / tile_px));
+    painter.add(egui::epaint::RectShape::filled(rect, clip_radius, color).with_texture(tex.id(), uv));
 }
 
 fn paint_smpte_strip(painter: &Painter, rect: Rect, alpha: u8) {
@@ -815,31 +843,46 @@ pub fn paint_p4_tv_cabinet(ui: &mut Ui, tv: P4TvCabinet<'_>, custom: &ThemeCusto
     }
     let mut nav = None;
     let p = ui.painter().clone();
-    let outer = tv_outer.shrink(4.0);
+    let outer = tv_outer.shrink(2.0);
     let ink = Color32::from_rgb(11, 10, 6);
 
-    // 1. Yellow striped plastic TV housing frame (drawn cleanly around the 4 outer edges of `tv_screen`)
-    let cr_outer = CornerRadius::same(24);
+    // 1. Yellow striped plastic TV housing frame (rounded cleanly at outer corners only)
+    let r_out: u8 = 18;
+    let cr_outer = CornerRadius::same(r_out);
     let frame_strips = [
-        Rect::from_min_max(outer.min, pos2(outer.right(), tv_screen.top())),
-        Rect::from_min_max(pos2(outer.left(), tv_screen.bottom()), outer.max),
-        Rect::from_min_max(pos2(outer.left(), tv_screen.top()), pos2(tv_screen.left(), tv_screen.bottom())),
-        Rect::from_min_max(pos2(tv_screen.right(), tv_screen.top()), pos2(outer.right(), tv_screen.bottom())),
+        (
+            Rect::from_min_max(outer.min, pos2(outer.right(), tv_screen.top())),
+            CornerRadius { nw: r_out, ne: r_out, sw: 0, se: 0 },
+        ),
+        (
+            Rect::from_min_max(pos2(outer.left(), tv_screen.bottom()), outer.max),
+            CornerRadius { nw: 0, ne: 0, sw: r_out, se: r_out },
+        ),
+        (
+            Rect::from_min_max(pos2(outer.left(), tv_screen.top()), pos2(tv_screen.left(), tv_screen.bottom())),
+            CornerRadius::ZERO,
+        ),
+        (
+            Rect::from_min_max(pos2(tv_screen.right(), tv_screen.top()), pos2(outer.right(), tv_screen.bottom())),
+            CornerRadius::ZERO,
+        ),
     ];
-    for strip in frame_strips {
-        p.rect_filled(strip, 0.0, accent);
-        paint_diagonal_stripes(&p, strip, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(255, 255, 255, 28), 16.0, 5.0);
+    for (strip, cr) in frame_strips {
+        if strip.width() > 0.5 && strip.height() > 0.5 {
+            p.rect_filled(strip, cr, accent);
+            paint_diagonal_stripes(&p, strip, cr, Color32::from_rgba_unmultiplied(255, 255, 255, 34), 16.0, 4.0);
+        }
     }
-    // Outer ink outline & inner CRT dark rim
-    p.rect_stroke(outer, cr_outer, Stroke::new(3.0, ink), egui::StrokeKind::Inside);
-    p.rect_stroke(tv_screen.expand(5.0), CornerRadius::same(24), Stroke::new(6.0, Color32::from_rgb(43, 38, 20)), egui::StrokeKind::Outside);
-    p.rect_stroke(tv_screen.expand(1.0), CornerRadius::same(20), Stroke::new(3.5, ink), egui::StrokeKind::Outside);
+    // Outer drop shadow & ink outline + inner CRT dark bezel
+    p.rect_stroke(outer, cr_outer, Stroke::new(2.5, ink), egui::StrokeKind::Inside);
+    p.rect_stroke(tv_screen.expand(3.5), CornerRadius::same(16), Stroke::new(5.5, Color32::from_rgb(38, 33, 18)), egui::StrokeKind::Outside);
+    p.rect_stroke(tv_screen.expand(1.0), CornerRadius::same(14), Stroke::new(2.5, ink), egui::StrokeKind::Outside);
 
     // 2. CRT screen glass effects (kept strictly inside `tv_screen` like upstream CSS!)
     let glass = p.with_clip_rect(tv_screen);
     if custom.p4_scanlines {
         let mut y = tv_screen.top().round();
-        let scan_col = Color32::from_black_alpha(38);
+        let scan_col = Color32::from_black_alpha(32);
         while y < tv_screen.bottom() {
             glass.hline(tv_screen.x_range(), y, Stroke::new(1.0, scan_col));
             y += 3.0;
@@ -847,22 +890,22 @@ pub fn paint_p4_tv_cabinet(ui: &mut Ui, tv: P4TvCabinet<'_>, custom: &ThemeCusto
     }
     // Curved CRT top highlight reflection & inner corner shadow
     glass.rect_filled(
-        Rect::from_min_max(tv_screen.min, pos2(tv_screen.right(), tv_screen.top() + 18.0)),
+        Rect::from_min_max(tv_screen.min, pos2(tv_screen.right(), tv_screen.top() + 14.0)),
         0.0,
-        Color32::from_white_alpha(10),
+        Color32::from_white_alpha(8),
     );
-    glass.rect_stroke(tv_screen, CornerRadius::same(18), Stroke::new(8.0, Color32::from_black_alpha(85)), egui::StrokeKind::Inside);
+    glass.rect_stroke(tv_screen, CornerRadius::same(14), Stroke::new(6.0, Color32::from_black_alpha(72)), egui::StrokeKind::Inside);
 
     // 3. SMPTE 7-color bars along bottom inner lip of CRT screen
-    let smpte_rect = Rect::from_min_max(pos2(tv_screen.left() + 6.0, tv_screen.bottom() - 8.0), pos2(tv_screen.right() - 6.0, tv_screen.bottom() - 1.0));
-    paint_smpte_strip(&p, smpte_rect, 235);
+    let smpte_rect = Rect::from_min_max(pos2(tv_screen.left() + 8.0, tv_screen.bottom() - 6.0), pos2(tv_screen.right() - 8.0, tv_screen.bottom() - 1.0));
+    paint_smpte_strip(&p, smpte_rect, 225);
 
-    // 4. Top Bezel: CH XX · PAGE + blinking ON AIR pill
-    let top_y = (outer.top() + tv_screen.top()) * 0.5 - 2.0;
-    p.text(pos2(tv_screen.left() + 8.0, top_y), Align2::LEFT_CENTER, channel_label, theme::bold(11.5), ink);
+    // 4. Top Bezel: CH XX · PAGE (left) + ON AIR pill (right inside top bezel)
+    let top_y = (outer.top() + tv_screen.top()) * 0.5;
+    p.text(pos2(tv_screen.left() + 6.0, top_y), Align2::LEFT_CENTER, channel_label, theme::bold(11.0), ink);
     if playing {
         let pulse = 0.55 + 0.45 * (now as f32 * 3.5).sin().abs();
-        let badge = Rect::from_min_size(pos2(tv_screen.left() + 178.0, top_y - 9.0), vec2(66.0, 18.0));
+        let badge = Rect::from_min_size(pos2(tv_screen.right() - 70.0, top_y - 8.5), vec2(66.0, 17.0));
         p.rect_filled(badge, CornerRadius::same(4), ink);
         let red = Color32::from_rgba_unmultiplied(255, 59, 59, (pulse * 255.0) as u8);
         p.circle_filled(pos2(badge.left() + 10.0, badge.center().y), 3.0, red);
@@ -870,21 +913,21 @@ pub fn paint_p4_tv_cabinet(ui: &mut Ui, tv: P4TvCabinet<'_>, custom: &ThemeCusto
     }
 
     // 5. Bottom TV Chin: rotary dials, LED, clickable < > Home nav, 26-slit grille, P4G logo
-    let chin_y = (tv_screen.bottom() + outer.bottom()) * 0.5;
-    let lx = tv_screen.left() + 16.0;
+    let chin_y = (tv_screen.bottom() + outer.bottom()) * 0.5 + 1.0;
+    let lx = tv_screen.left() + 14.0;
     for (idx, angle) in [-0.6_f32, 1.05_f32].into_iter().enumerate() {
-        let c = pos2(lx + idx as f32 * 32.0, chin_y);
-        p.circle_filled(c, 11.0, Color32::from_rgb(36, 32, 20));
-        p.circle_stroke(c, 11.0, Stroke::new(2.0, ink));
-        p.line_segment([c, pos2(c.x + angle.sin() * 8.0, c.y - angle.cos() * 8.0)], Stroke::new(2.4, accent));
+        let c = pos2(lx + idx as f32 * 28.0, chin_y);
+        p.circle_filled(c, 10.0, Color32::from_rgb(32, 28, 18));
+        p.circle_stroke(c, 10.0, Stroke::new(1.8, ink));
+        p.line_segment([c, pos2(c.x + angle.sin() * 7.0, c.y - angle.cos() * 7.0)], Stroke::new(2.2, accent));
     }
-    let led_pos = pos2(lx + 58.0, chin_y);
+    let led_pos = pos2(lx + 52.0, chin_y);
     let led_col = if playing { Color32::from_rgb(61, 255, 110) } else { Color32::from_rgb(90, 16, 16) };
-    p.circle_filled(led_pos, 4.0, led_col);
-    p.circle_stroke(led_pos, 4.0, Stroke::new(1.8, ink));
+    p.circle_filled(led_pos, 3.8, led_col);
+    p.circle_stroke(led_pos, 3.8, Stroke::new(1.5, ink));
 
     if custom.p4_tv_nav {
-        let mut bx = led_pos.x + 18.0;
+        let mut bx = led_pos.x + 16.0;
         let buttons = [
             ("<", P4NavAction::Back, can_back, "Back"),
             (">", P4NavAction::Forward, can_fwd, "Forward"),
@@ -1042,17 +1085,18 @@ pub fn paint_p4_dialog_overlay(
     let smpte = Rect::from_min_max(pos2(bar.left() + 20.0, bar.bottom() - 4.0), pos2(bar.right() - 20.0, bar.bottom() - 1.0));
     paint_smpte_strip(p, smpte, 200);
 
-    // Top-left Artist Nameplate (#p4-nameplate)
+    // Top-left Artist Nameplate (#p4-nameplate) rendered above `bar.top()` without clip cutoff
     if !artist.is_empty() {
-        let g = p.layout_no_wrap(artist.to_owned(), theme::bold(12.5), ink);
-        let w = g.size().x.min(260.0) + 28.0;
-        let tab = Rect::from_min_size(pos2(bar.left() + 20.0, bar.top() - 14.0), vec2(w, 22.0));
-        p.rect_filled(tab.translate(vec2(3.0, 3.0)), CornerRadius::same(8), ink);
-        p.rect_filled(tab, CornerRadius::same(8), accent);
-        paint_diagonal_stripes(p, tab, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, 42), 12.0, 3.5);
-        p.rect_stroke(tab, CornerRadius::same(8), Stroke::new(2.0, ink), egui::StrokeKind::Inside);
-        let clip = p.with_clip_rect(tab.shrink2(vec2(10.0, 0.0)));
-        clip.text(pos2(tab.left() + 12.0, tab.center().y), Align2::LEFT_CENTER, artist, theme::bold(12.5), ink);
+        let np_painter = ui.ctx().layer_painter(ui.layer_id());
+        let g = np_painter.layout_no_wrap(artist.to_owned(), theme::bold(12.0), ink);
+        let w = g.size().x.min(250.0) + 26.0;
+        let tab = Rect::from_min_size(pos2(bar.left() + 20.0, bar.top() - 13.0), vec2(w, 22.0));
+        np_painter.rect_filled(tab.translate(vec2(3.0, 3.0)), CornerRadius::same(8), ink);
+        np_painter.rect_filled(tab, CornerRadius::same(8), accent);
+        paint_diagonal_stripes(&np_painter, tab, CornerRadius::same(8), Color32::from_rgba_unmultiplied(255, 255, 255, 38), 12.0, 3.5);
+        np_painter.rect_stroke(tab, CornerRadius::same(8), Stroke::new(2.0, ink), egui::StrokeKind::Inside);
+        let clip = np_painter.with_clip_rect(tab.shrink2(vec2(10.0, 0.0)));
+        clip.text(pos2(tab.left() + 12.0, tab.center().y), Align2::LEFT_CENTER, artist, theme::bold(12.0), ink);
     }
 
     // Floating Arcana Tarot Portrait Card on the bottom-right corner
@@ -1109,18 +1153,18 @@ pub fn paint_p4_arcana_card(painter: &Painter, cover_rect: Rect, track_id: &str,
 
 // ------------------------------------------------------------------ PioneerVFD 1:1 DEH-P7600MP Deck
 
-/// Metallic or dark gunmetal chrome top bezel across top bar when PioneerVFD skin is active.
+/// Metallic satin or dark gunmetal chrome top bezel across top bar when PioneerVFD skin is active.
 pub fn paint_pioneer_top_bezel(painter: &Painter, rect: Rect, custom: &ThemeCustom, accent: Color32) {
     let (top_c, mid_c, bot_c) = match custom.vfd_chrome {
         VfdChrome::Metallic => (
-            Color32::from_rgb(176, 180, 186),
-            Color32::from_rgb(122, 128, 134),
-            Color32::from_rgb(84, 90, 96),
+            Color32::from_rgb(76, 84, 96),
+            Color32::from_rgb(54, 61, 71),
+            Color32::from_rgb(36, 41, 49),
         ),
         VfdChrome::Dark => (
-            Color32::from_rgb(56, 62, 70),
-            Color32::from_rgb(36, 42, 50),
-            Color32::from_rgb(20, 24, 30),
+            Color32::from_rgb(42, 47, 55),
+            Color32::from_rgb(28, 33, 40),
+            Color32::from_rgb(16, 20, 26),
         ),
     };
     let mid_y = rect.center().y;
@@ -1128,8 +1172,10 @@ pub fn paint_pioneer_top_bezel(painter: &Painter, rect: Rect, custom: &ThemeCust
     let r2 = Rect::from_min_max(pos2(rect.left(), mid_y), rect.max);
     super::shell::vgradient(painter, r1, top_c, mid_c);
     super::shell::vgradient(painter, r2, mid_c, bot_c);
-    painter.hline(rect.x_range(), rect.bottom() - 1.0, Stroke::new(1.5, Color32::from_black_alpha(180)));
+    // Top specular anodized trim + recessed dark divider & phosphor cyan pinstripe
+    painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, Color32::from_white_alpha(48)));
     painter.hline(rect.x_range(), rect.bottom() - 2.5, Stroke::new(1.0, theme::with_alpha(accent, 0.55)));
+    painter.hline(rect.x_range(), rect.bottom() - 1.0, Stroke::new(2.0, Color32::from_rgb(8, 12, 16)));
 }
 
 pub struct PioneerDeckInput<'a> {
@@ -1182,39 +1228,62 @@ fn draw_bezel_chrome_rect(p: &Painter, r: Rect, cr: CornerRadius, dark: bool) {
     p.hline(r.left() + 1.0..=r.right() - 1.0, r.top() + 1.0, Stroke::new(1.0, Color32::from_white_alpha(if dark { 45 } else { 115 })));
 }
 
-fn hardware_key(ui: &mut Ui, id_key: &str, r: Rect, label_tip: (&str, &str), active: bool, style: (Color32, &ThemeCustom)) -> bool {
-    let (label, tip) = label_tip;
-    let (accent, custom) = style;
+fn hardware_key_chrome(ui: &mut Ui, id_key: &str, r: Rect, tip: &str, active: bool, accent: Color32, custom: &ThemeCustom) -> (bool, Color32) {
     let resp = ui.interact(r, ui.scope_id().with(id_key), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tip);
     let p = ui.painter();
     let dark = custom.vfd_chrome == VfdChrome::Dark;
-    if active {
-        p.rect_filled(r, CornerRadius::same(2), theme::with_alpha(accent, 0.85));
-        p.rect_stroke(r, CornerRadius::same(2), Stroke::new(1.0, accent), egui::StrokeKind::Inside);
-        p.text(r.center(), Align2::CENTER_CENTER, label, theme::bold(10.0), Color32::from_rgb(2, 6, 12));
+    let fg = if active {
+        p.rect_filled(r, CornerRadius::same(3), theme::with_alpha(accent, 0.88));
+        p.rect_stroke(r, CornerRadius::same(3), Stroke::new(1.0, accent), egui::StrokeKind::Inside);
+        Color32::from_rgb(2, 6, 12)
     } else {
-        draw_bezel_chrome_rect(p, r, CornerRadius::same(2), dark);
+        draw_bezel_chrome_rect(p, r, CornerRadius::same(3), dark);
         if resp.hovered() {
-            p.rect_filled(r, CornerRadius::same(2), Color32::from_white_alpha(28));
+            p.rect_filled(r, CornerRadius::same(3), Color32::from_white_alpha(32));
         }
-        let fg = if dark { Color32::from_rgb(215, 224, 232) } else { Color32::from_rgb(22, 28, 36) };
-        p.text(r.center(), Align2::CENTER_CENTER, label, theme::bold(10.0), fg);
         if custom.vfd_glow != VfdGlow::Off {
-            let line_h = if custom.vfd_glow == VfdGlow::Hard { 2.0 } else { 3.5 };
-            let alpha = if custom.vfd_glow == VfdGlow::Hard { 0.9 } else { 0.45 };
-            p.rect_filled(Rect::from_min_max(pos2(r.left() + 2.0, r.bottom() - line_h), pos2(r.right() - 2.0, r.bottom())), 0.0, theme::with_alpha(accent, alpha));
+            let line_h = if custom.vfd_glow == VfdGlow::Hard { 2.0 } else { 2.5 };
+            let alpha = if custom.vfd_glow == VfdGlow::Hard { 0.88 } else { 0.42 };
+            p.rect_filled(Rect::from_min_max(pos2(r.left() + 3.0, r.bottom() - line_h), pos2(r.right() - 3.0, r.bottom())), 0.0, theme::with_alpha(accent, alpha));
         }
+        if dark { Color32::from_rgb(220, 230, 240) } else { Color32::from_rgb(20, 26, 34) }
+    };
+    (resp.clicked(), fg)
+}
+
+fn hardware_key(ui: &mut Ui, id_key: &str, r: Rect, label_tip: (&str, &str), active: bool, style: (Color32, &ThemeCustom)) -> bool {
+    let (label, tip) = label_tip;
+    let (accent, custom) = style;
+    let (clicked, fg) = hardware_key_chrome(ui, id_key, r, tip, active, accent, custom);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, label, theme::bold(9.5), fg);
+    clicked
+}
+
+fn hardware_icon_key(ui: &mut Ui, id_key: &str, r: Rect, glyph: char, tip: &str, active: bool, style: (Color32, &ThemeCustom)) -> bool {
+    let (accent, custom) = style;
+    let (clicked, fg) = hardware_key_chrome(ui, id_key, r, tip, active, accent, custom);
+    super::widgets::icon_at(ui, r.center(), glyph, 14.0, fg);
+    clicked
+}
+
+/// Lock an OEL phosphor stage cleanly to native 4:1 wide strip aspect inside `slot` so sprites never distort vertically.
+fn fit_oel_stage(slot: Rect) -> Rect {
+    if slot.width() <= 4.0 || slot.height() <= 4.0 {
+        return slot;
     }
-    resp.clicked()
+    let h = slot.height().min((slot.width() / 2.6).max(32.0));
+    let w = slot.width().min(h * 4.2);
+    Rect::from_center_size(slot.center(), vec2(w, h))
 }
 
 /// Draw the animated PioneerVFD OEL graphics inside `oel_rect` using imported phosphor sprite sheets!
 fn paint_oel_graphics(painter: &Painter, ctx: &egui::Context, oel_rect: Rect, mode: VfdOelMode, phosphor: Color32, input: &PioneerDeckInput<'_>) {
     painter.rect_filled(oel_rect, CornerRadius::same(2), Color32::from_rgb(1, 5, 10));
-    painter.rect_stroke(oel_rect, CornerRadius::same(2), Stroke::new(1.0, theme::with_alpha(phosphor, 0.45)), egui::StrokeKind::Inside);
+    painter.rect_stroke(oel_rect, CornerRadius::same(2), Stroke::new(1.0, theme::with_alpha(phosphor, 0.42)), egui::StrokeKind::Inside);
 
+    let stage_r = fit_oel_stage(oel_rect.shrink(3.0));
     let playing = input.playing;
     let audio = input.audio;
     let now = input.now;
@@ -1229,9 +1298,9 @@ fn paint_oel_graphics(painter: &Painter, ctx: &egui::Context, oel_rect: Rect, mo
                 let w = 1.0 / 15.0;
                 let left_uv = Rect::from_min_max(pos2(fb as f32 * w, 0.0), pos2((fb + 1) as f32 * w, 0.5));
                 let right_uv = Rect::from_min_max(pos2(ft as f32 * w, 0.5), pos2((ft + 1) as f32 * w, 1.0));
-                let mid = oel_rect.center().x;
-                let left_r = Rect::from_min_max(oel_rect.min, pos2(mid - 1.0, oel_rect.bottom()));
-                let right_r = Rect::from_min_max(pos2(mid + 1.0, oel_rect.top()), oel_rect.max);
+                let mid = stage_r.center().x;
+                let left_r = Rect::from_min_max(stage_r.min, pos2(mid - 2.0, stage_r.bottom()));
+                let right_r = Rect::from_min_max(pos2(mid + 2.0, stage_r.top()), stage_r.max);
                 painter.image(tex.id(), left_r, left_uv, phosphor);
                 painter.image(tex.id(), right_r, right_uv, phosphor);
             }
@@ -1248,7 +1317,7 @@ fn paint_oel_graphics(painter: &Painter, ctx: &egui::Context, oel_rect: Rect, mo
                 let frame = ((now * (7.0 * speed as f64)) as usize) % frames;
                 let fw = 1.0 / frames as f32;
                 let uv = Rect::from_min_max(pos2(frame as f32 * fw, 0.0), pos2((frame + 1) as f32 * fw, 1.0));
-                painter.image(tex.id(), oel_rect.shrink(1.0), uv, phosphor);
+                painter.image(tex.id(), stage_r, uv, phosphor);
             }
         }
         VfdOelMode::Spectrum => {
@@ -1330,27 +1399,44 @@ pub fn paint_pioneer_deck(ui: &mut Ui, full: Rect, custom: &mut ThemeCustom, inp
         act.toggle_queue = true;
     }
 
-    // 3. Bottom Hardware Rocker Strip (22px)
-    let bot_h = 22.0;
-    let bot_bar = Rect::from_min_max(pos2(full.left() + 6.0, full.bottom() - bot_h - 3.0), pos2(full.right() - 6.0, full.bottom() - 3.0));
+    // 3. Bottom Hardware Rocker Strip (24px) using crisp vector Lucide icons
+    let bot_h = 24.0;
+    let bot_bar = Rect::from_min_max(pos2(full.left() + 8.0, full.bottom() - bot_h - 4.0), pos2(full.right() - 8.0, full.bottom() - 4.0));
+    enum RockerKind {
+        Icon(char),
+        Text(&'static str),
+        Repeat(char, bool),
+    }
     let key_specs = [
-        ("QUE", 46.0, "Queue Drawer", input.queue_open),
-        (if input.shuffle { "SHUF ON" } else { "SHUF" }, 58.0, "Shuffle", input.shuffle),
-        ("<<", 0.0, "Previous Track", false),
-        (if input.playing { "||" } else { ">" }, 0.0, "Play / Pause", input.playing),
-        (">>", 0.0, "Next Track", false),
-        (input.repeat_label, 0.0, "Repeat Mode", input.repeat_active),
-        ("♥", 50.0, "Like Song", input.liked),
-        ("MOD", 48.0, "Theme & UI Mod Studio", false),
+        (RockerKind::Text("QUE"), 46.0, "Queue Drawer", input.queue_open),
+        (RockerKind::Icon(icon::SHUFFLE), 52.0, if input.shuffle { "Shuffle: On" } else { "Shuffle: Off" }, input.shuffle),
+        (RockerKind::Icon(icon::SKIP_BACK), 0.0, "Previous Track", false),
+        (RockerKind::Icon(if input.playing { icon::PAUSE } else { icon::PLAY }), 0.0, "Play / Pause", input.playing),
+        (RockerKind::Icon(icon::SKIP_FORWARD), 0.0, "Next Track", false),
+        (RockerKind::Repeat(icon::REPEAT, input.repeat_label == "ONE"), 0.0, "Repeat Mode", input.repeat_active),
+        (RockerKind::Icon(icon::HEART), 48.0, "Like Song", input.liked),
+        (RockerKind::Text("MOD"), 48.0, "Theme & UI Mod Studio", false),
     ];
     let fixed_w: f32 = key_specs.iter().map(|(_, w, _, _)| *w).sum();
-    let gaps = (key_specs.len() as f32 - 1.0) * 5.0;
+    let gaps = (key_specs.len() as f32 - 1.0) * 4.0;
     let flex_w = ((bot_bar.width() - fixed_w - gaps) / 4.0).max(40.0);
     let mut kx = bot_bar.left();
-    for (idx, (lbl, fw, tip, on)) in key_specs.into_iter().enumerate() {
+    for (idx, (kind, fw, tip, on)) in key_specs.into_iter().enumerate() {
         let kw = if fw > 0.0 { fw } else { flex_w };
         let r = Rect::from_min_size(pos2(kx, bot_bar.top()), vec2(kw, bot_bar.height()));
-        if hardware_key(ui, &format!("pvfd-rocker-{idx}"), r, (lbl, tip), on, (ph, custom)) {
+        let clicked = match kind {
+            RockerKind::Icon(g) => hardware_icon_key(ui, &format!("pvfd-rocker-{idx}"), r, g, tip, on, (ph, custom)),
+            RockerKind::Text(lbl) => hardware_key(ui, &format!("pvfd-rocker-{idx}"), r, (lbl, tip), on, (ph, custom)),
+            RockerKind::Repeat(g, is_one) => {
+                let c = hardware_icon_key(ui, &format!("pvfd-rocker-{idx}"), r, g, tip, on, (ph, custom));
+                if is_one {
+                    let badge_c = if on { Color32::from_rgb(2, 6, 12) } else { ph };
+                    ui.painter().text(pos2(r.center().x + 12.0, r.center().y - 4.0), Align2::LEFT_CENTER, "1", theme::bold(8.5), badge_c);
+                }
+                c
+            }
+        };
+        if clicked {
             match idx {
                 0 => act.toggle_queue = true,
                 1 => act.toggle_shuffle = true,
@@ -1362,28 +1448,31 @@ pub fn paint_pioneer_deck(ui: &mut Ui, full: Rect, custom: &mut ThemeCustom, inp
                 _ => act.open_theme_mod = true,
             }
         }
-        kx += kw + 5.0;
+        kx += kw + 4.0;
     }
 
     // 4. Main Deck Row (Knobs + Side Keycaps + Center Recessed VFD Glass LCD)
-    let row = Rect::from_min_max(pos2(full.left() + 8.0, top_bar.bottom() + 6.0), pos2(full.right() - 8.0, bot_bar.top() - 6.0));
-    let knob_r = (row.height() * 0.45).clamp(32.0, 48.0);
+    let row = Rect::from_min_max(pos2(full.left() + 10.0, top_bar.bottom() + 6.0), pos2(full.right() - 10.0, bot_bar.top() - 6.0));
+    let knob_r = (row.height() * 0.45).clamp(32.0, 46.0);
     let compact_flanks = row.width() < 760.0;
     let flank_w = if compact_flanks { 0.0 } else { 54.0 };
 
-    // Left Volume / Play-Pause Rotary Knob
+    // Left Rotary Volume / Mute Knob (machined aluminum dial + cyan index dot, clean center cap)
     let lknob_c = pos2(row.left() + knob_r + 8.0, row.center().y);
     let lknob_rect = Rect::from_center_size(lknob_c, egui::Vec2::splat(knob_r * 2.0));
     let lknob_resp = ui.interact(lknob_rect, ui.scope_id().with("pvfd-vol-knob"), Sense::click_and_drag())
         .on_hover_cursor(egui::CursorIcon::ResizeVertical)
         .on_hover_text(format!("Volume {}% — Click: Play/Pause, Drag/Scroll: Volume", (input.volume * 100.0).round() as i32));
-    p.circle_filled(lknob_c, knob_r + 3.0, Color32::from_rgb(16, 20, 26));
-    p.circle_stroke(lknob_c, knob_r + 2.0, Stroke::new(2.5, ph));
-    p.circle_filled(lknob_c, knob_r - 2.0, if dark { Color32::from_rgb(48, 54, 62) } else { Color32::from_rgb(156, 162, 170) });
-    p.circle_stroke(lknob_c, knob_r - 6.0, Stroke::new(1.5, Color32::from_black_alpha(120)));
+    p.circle_filled(lknob_c, knob_r + 4.0, Color32::from_rgb(8, 12, 16));
+    p.circle_stroke(lknob_c, knob_r + 2.5, Stroke::new(2.2, ph));
+    let ring_col = if dark { Color32::from_rgb(56, 63, 72) } else { Color32::from_rgb(164, 170, 178) };
+    let cap_col = if dark { Color32::from_rgb(38, 44, 52) } else { Color32::from_rgb(138, 144, 152) };
+    p.circle_filled(lknob_c, knob_r - 1.5, ring_col);
+    p.circle_filled(lknob_c, knob_r - 8.0, cap_col);
+    p.circle_stroke(lknob_c, knob_r - 8.0, Stroke::new(1.0, Color32::from_white_alpha(if dark { 30 } else { 85 })));
+    p.circle_stroke(lknob_c, knob_r - 2.0, Stroke::new(1.2, Color32::from_black_alpha(120)));
     let vol_a = -PI * 0.75 + input.volume.clamp(0.0, 1.0) * PI * 1.5;
-    p.circle_filled(pos2(lknob_c.x + vol_a.sin() * (knob_r * 0.62), lknob_c.y - vol_a.cos() * (knob_r * 0.62)), 3.0, ph);
-    p.text(lknob_c, Align2::CENTER_CENTER, if input.playing { "PLAY" } else { "PAUSE" }, theme::bold(9.5), if dark { Color32::WHITE } else { Color32::from_rgb(16, 22, 30) });
+    p.circle_filled(pos2(lknob_c.x + vol_a.sin() * (knob_r * 0.60), lknob_c.y - vol_a.cos() * (knob_r * 0.60)), 3.2, ph);
     if lknob_resp.clicked() {
         act.toggle_play = true;
     }
@@ -1400,20 +1489,26 @@ pub fn paint_pioneer_deck(ui: &mut Ui, full: Rect, custom: &mut ThemeCustom, inp
         }
     }
 
-    // Right 4-Way Rotary D-Pad Knob
+    // Right 4-Way Multi-Control Jog/D-Pad Knob (crisp geometric directional glyphs)
     let rknob_c = pos2(row.right() - knob_r - 8.0, row.center().y);
     let rknob_rect = Rect::from_center_size(rknob_c, egui::Vec2::splat(knob_r * 2.0));
     let rknob_resp = ui.interact(rknob_rect, ui.scope_id().with("pvfd-dpad"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text("◄ Prev   ► Next   ▲/▼ Volume   Center: Like");
-    p.circle_filled(rknob_c, knob_r + 3.0, Color32::from_rgb(16, 20, 26));
-    p.circle_stroke(rknob_c, knob_r + 2.0, Stroke::new(2.5, ph));
-    p.circle_filled(rknob_c, knob_r - 2.0, if dark { Color32::from_rgb(48, 54, 62) } else { Color32::from_rgb(156, 162, 170) });
-    p.circle_stroke(rknob_c, knob_r * 0.36, Stroke::new(1.5, ph_dim));
-    p.text(pos2(rknob_c.x - knob_r * 0.65, rknob_c.y), Align2::CENTER_CENTER, "◀", theme::bold(10.0), ph);
-    p.text(pos2(rknob_c.x + knob_r * 0.65, rknob_c.y), Align2::CENTER_CENTER, "▶", theme::bold(10.0), ph);
-    p.text(pos2(rknob_c.x, rknob_c.y - knob_r * 0.65), Align2::CENTER_CENTER, "▲", theme::bold(9.5), ph);
-    p.text(pos2(rknob_c.x, rknob_c.y + knob_r * 0.65), Align2::CENTER_CENTER, "▼", theme::bold(9.5), ph);
+    p.circle_filled(rknob_c, knob_r + 4.0, Color32::from_rgb(8, 12, 16));
+    p.circle_stroke(rknob_c, knob_r + 2.5, Stroke::new(2.2, ph));
+    p.circle_filled(rknob_c, knob_r - 1.5, ring_col);
+    p.circle_filled(rknob_c, knob_r * 0.36, cap_col);
+    p.circle_stroke(rknob_c, knob_r * 0.36, Stroke::new(1.2, ph_dim));
+    p.circle_filled(rknob_c, 2.5, theme::with_alpha(ph, 0.7));
+    for (dir_glyph, ox, oy) in [
+        (icon::CHEVRON_LEFT, -knob_r * 0.64, 0.0),
+        (icon::CHEVRON_RIGHT, knob_r * 0.64, 0.0),
+        (icon::CHEVRON_UP, 0.0, -knob_r * 0.64),
+        (icon::CHEVRON_DOWN, 0.0, knob_r * 0.64),
+    ] {
+        super::widgets::icon_at(ui, pos2(rknob_c.x + ox, rknob_c.y + oy), dir_glyph, 13.0, ph);
+    }
     if rknob_resp.clicked()
         && let Some(pt) = ui.ctx().pointer_interact_pos()
     {

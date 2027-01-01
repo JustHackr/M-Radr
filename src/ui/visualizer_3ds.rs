@@ -741,13 +741,36 @@ struct RippleRing {
     color_idx: usize,
 }
 
+struct FireworkRocket {
+    x: f32,
+    y: f32,
+    target_y: f32,
+    vy: f32,
+    color_idx: usize,
+    burst_style: usize,
+}
+
+struct NoteParticle {
+    x: f32,
+    y: f32,
+    vy: f32,
+    life: f32,
+    color_idx: usize,
+    double_note: bool,
+}
+
 struct CreativeState {
     sparks: Vec<FireworkSpark>,
+    rockets: Vec<FireworkRocket>,
     slimes: Vec<SlimeAgent>,
+    slime_notes: Vec<NoteParticle>,
     balls: Vec<PinballBall>,
     notes: Vec<RhythmNote>,
     ripples: Vec<RippleRing>,
     spawn_cd: f32,
+    highway_beat_timer: f32,
+    lava_phase: f32,
+    prev_bands: [f32; 32],
     lane_flash: [f32; 5],
 }
 
@@ -779,12 +802,17 @@ impl Default for CreativeState {
             })
             .collect();
         Self {
-            sparks: Vec::with_capacity(180),
+            sparks: Vec::with_capacity(260),
+            rockets: Vec::with_capacity(16),
             slimes,
+            slime_notes: Vec::with_capacity(24),
             balls,
             notes: Vec::with_capacity(48),
             ripples: Vec::with_capacity(32),
             spawn_cd: 0.0,
+            highway_beat_timer: 0.0,
+            lava_phase: 0.0,
+            prev_bands: [0.0; 32],
             lane_flash: [0.0; 5],
         }
     }
@@ -896,7 +924,7 @@ impl Retro3DSVisualizer {
                 self.paint_vfd_matrix_scope(painter, rect, audio, palette);
             }
             VisualizerPreset::AudioLavaLamp => {
-                self.paint_lava_lamp(painter, rect, parallax, audio, palette);
+                self.paint_lava_lamp(painter, rect, dt, parallax, audio, palette);
             }
             VisualizerPreset::BouncingSlimes => {
                 self.paint_bouncing_slimes(painter, rect, dt, parallax, audio, palette);
@@ -944,6 +972,7 @@ impl Retro3DSVisualizer {
                 self.paint_legacy_skyline(painter, rect, dt, parallax, audio, palette);
             }
         }
+        self.creative.prev_bands = audio.bands;
 
         if self.dim_alpha > 0.0 {
             let alpha = (self.dim_alpha.clamp(0.0, 0.85) * 255.0) as u8;
@@ -1229,35 +1258,44 @@ impl Retro3DSVisualizer {
 
     // -------------------------------------------------------------- Fun & Playful Visualizers
 
-    fn paint_lava_lamp(&self, painter: &egui::Painter, rect: Rect, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
-        let top = lerp_color(Color32::from_rgb(10, 6, 20), palette[0], 0.16);
-        let bot = lerp_color(Color32::from_rgb(20, 8, 28), palette[1], 0.24);
+    fn paint_lava_lamp(&mut self, painter: &egui::Painter, rect: Rect, dt: f32, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        self.creative.lava_phase += dt * (0.24 + self.envelopes.smooth_energy * 0.18);
+        let lp = self.creative.lava_phase;
+        let top = lerp_color(Color32::from_rgb(8, 5, 16), palette[0], 0.14);
+        let bot = lerp_color(Color32::from_rgb(18, 8, 24), palette[1], 0.22);
         add_quad_gradient(painter, [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()], [top, top, bot, bot]);
         let min_d = rect.width().min(rect.height());
         let env = &self.envelopes;
-        for i in 0..14 {
+
+        // Warm lamp base & top convective glow
+        let glow_alpha = 0.10 + env.smooth_energy * 0.10 + audio.bass * 0.06;
+        painter.circle_filled(Pos2::new(rect.center().x, rect.bottom() + min_d * 0.25), min_d * 0.72, palette[1].linear_multiply(glow_alpha));
+        painter.circle_filled(Pos2::new(rect.center().x, rect.top() - min_d * 0.25), min_d * 0.58, palette[0].linear_multiply(glow_alpha * 0.75));
+
+        for i in 0..11 {
             let fi = i as f32;
             let band = audio.bands[(i * 2) % 32];
-            let speed = 0.18 + (i % 4) as f32 * 0.06 + env.smooth_energy * 0.14;
-            let y_norm = 1.15 - ((self.time * speed + fi * 0.29) % 1.35);
-            let wobble = (self.time * (0.9 + fi * 0.13) + fi * 1.7).sin() * 0.08;
-            let x_norm = 0.14 + ((fi * 0.6180339) % 0.72) + wobble + parallax.0 * 0.04;
+            let speed = 0.22 + (i % 4) as f32 * 0.065;
+            let y_norm = 1.18 - ((lp * speed + fi * 0.37) % 1.38);
+            let wobble = (lp * (0.65 + fi * 0.09) + fi * 1.7).sin() * 0.055;
+            let x_norm = 0.16 + ((fi * 0.6180339) % 0.68) + wobble + parallax.0 * 0.035;
             let cx = rect.left() + x_norm * rect.width();
-            let cy = rect.top() + y_norm * rect.height() + parallax.1 * 18.0;
-            let base_r = min_d * (0.045 + (i % 5) as f32 * 0.016 + band * 0.04 + env.kick_punch * 0.025);
-            let stretch = 1.0 + env.kick_punch * 0.35 + (self.time * 2.0 + fi).sin().abs() * 0.25;
-            let col = palette[i % 3];
-            painter.circle_filled(Pos2::new(cx, cy), base_r * 1.65, col.linear_multiply(0.12));
-            painter.circle_filled(Pos2::new(cx, cy), base_r * 1.15, col.linear_multiply(0.32));
-            let pts: Vec<Pos2> = (0..=24)
+            let cy = rect.top() + y_norm * rect.height() + parallax.1 * 14.0;
+            let pulse = 1.0 + env.smooth_energy * 0.12 + band * 0.08;
+            let base_r = min_d * (0.048 + (i % 5) as f32 * 0.017) * pulse;
+            let stretch = 1.10 + (lp * 0.65 + fi * 1.1).sin().abs() * 0.14 + audio.bass * 0.08;
+            let col = lerp_color(palette[i % 3], palette[(i + 1) % 3], ((lp * 0.15 + fi * 0.2).sin() * 0.5 + 0.5).clamp(0.0, 1.0));
+            painter.circle_filled(Pos2::new(cx, cy), base_r * 1.65, col.linear_multiply(0.11));
+            painter.circle_filled(Pos2::new(cx, cy), base_r * 1.18, col.linear_multiply(0.28));
+            let pts: Vec<Pos2> = (0..=28)
                 .map(|k| {
-                    let a = (k as f32 / 24.0) * TAU;
-                    let r_wobble = 1.0 + (a * 3.0 + self.time * 2.5 + fi).sin() * 0.09 * (0.5 + audio.mid);
+                    let a = (k as f32 / 28.0) * TAU;
+                    let r_wobble = 1.0 + (a * 3.0 + lp * 0.8 + fi).sin() * 0.055 + (a * 2.0 - lp * 0.5).cos() * 0.035;
                     Pos2::new(cx + a.cos() * base_r * r_wobble, cy + a.sin() * base_r * stretch * r_wobble)
                 })
                 .collect();
-            painter.add(Shape::convex_polygon(pts, lerp_color(col, Color32::WHITE, 0.28 + band * 0.35).linear_multiply(0.82), Stroke::NONE));
-            painter.circle_filled(Pos2::new(cx - base_r * 0.28, cy - base_r * 0.32), (base_r * 0.22).max(2.0), Color32::from_white_alpha(120));
+            painter.add(Shape::convex_polygon(pts, lerp_color(col, Color32::WHITE, 0.22 + env.smooth_energy * 0.14).linear_multiply(0.84), Stroke::NONE));
+            painter.circle_filled(Pos2::new(cx - base_r * 0.28, cy - base_r * 0.34), (base_r * 0.20).max(2.0), Color32::from_white_alpha(105));
         }
     }
 
@@ -1268,56 +1306,106 @@ impl Retro3DSVisualizer {
         add_quad_gradient(
             painter,
             [Pos2::new(rect.left(), floor_y), Pos2::new(rect.right(), floor_y), rect.right_bottom(), rect.left_bottom()],
-            [floor_col.linear_multiply(0.24), floor_col.linear_multiply(0.24), Color32::from_rgb(5, 6, 12), Color32::from_rgb(5, 6, 12)],
+            [floor_col.linear_multiply(0.28), floor_col.linear_multiply(0.28), Color32::from_rgb(5, 6, 12), Color32::from_rgb(5, 6, 12)],
         );
-        add_glow_segment(painter, Pos2::new(rect.left(), floor_y), Pos2::new(rect.right(), floor_y), 1.8, palette[2], self.envelopes.kick_punch);
+        add_glow_segment(painter, Pos2::new(rect.left(), floor_y), Pos2::new(rect.right(), floor_y), 2.0, palette[2], (self.envelopes.kick_punch * 0.7).max(0.25));
 
         let min_d = rect.width().min(rect.height());
-        let trigger = self.envelopes.kick_punch > 0.65 || self.envelopes.snare_flash > 0.65;
+        let global_hit = self.envelopes.kick_punch > 0.32 || self.envelopes.snare_flash > 0.34;
         for (i, slime) in self.creative.slimes.iter_mut().enumerate() {
-            let band = audio.bands[(i * 4 + 2) % 32];
-            if slime.y <= 0.001 && (trigger || band > 0.68) && ((self.time * 8.0 + slime.phase).sin() > -0.1) {
-                slime.vy = 1.45 + band * 1.15 + self.envelopes.kick_punch * 0.8;
-                slime.squash = -0.35;
+            let b_idx = (i * 4 + 1).min(31);
+            let band = audio.bands[b_idx];
+            let delta = (band - self.creative.prev_bands[b_idx]).max(0.0);
+            let groove = audio.energy > 0.10 && (self.time * 4.6 + slime.phase).sin() > 0.88;
+            if slime.y <= 0.002 && (global_hit || delta > 0.042 || band > 0.36 || groove) {
+                let boost = (delta * 4.5).clamp(0.0, 0.85) + self.envelopes.kick_punch * 0.65;
+                slime.vy = 1.65 + band * 1.45 + boost;
+                slime.squash = -0.44;
+                if self.creative.slime_notes.len() < 18 && (delta > 0.035 || self.envelopes.kick_punch > 0.4) {
+                    self.creative.slime_notes.push(NoteParticle {
+                        x: slime.x,
+                        y: floor_y - min_d * 0.08,
+                        vy: min_d * (0.14 + band * 0.12),
+                        life: 1.0,
+                        color_idx: slime.color_idx,
+                        double_note: (i + (self.time * 4.0) as usize).is_multiple_of(2),
+                    });
+                }
             }
-            slime.vy -= 4.2 * dt;
+            slime.vy -= 4.8 * dt;
             slime.y += slime.vy * dt;
             if slime.y < 0.0 {
-                if slime.vy < -0.5 {
-                    slime.squash = 0.42;
+                if slime.vy < -0.35 {
+                    slime.squash = 0.52;
                 }
                 slime.y = 0.0;
                 slime.vy = 0.0;
             }
-            slime.squash += (0.0 - slime.squash) * (1.0 - (-dt * 12.0).exp());
+            slime.squash += (0.0 - slime.squash) * (1.0 - (-dt * 14.0).exp());
 
-            let sx = rect.left() + (slime.x + (self.time * 0.6 + slime.phase).sin() * 0.025 + parallax.0 * 0.04) * rect.width();
-            let base_r = min_d * (0.048 + band * 0.015);
-            let w_scale = 1.0 + slime.squash * 0.65;
-            let h_scale = (1.0 - slime.squash * 0.55 + (slime.vy.abs() * 0.12)).max(0.55);
+            let sx = rect.left() + (slime.x + (self.time * 1.1 + slime.phase).sin() * (0.018 + audio.mid * 0.018) + parallax.0 * 0.04) * rect.width();
+            let base_r = min_d * (0.050 + band * 0.018);
+            let w_scale = (1.0 + slime.squash * 0.72).clamp(0.65, 1.55);
+            let h_scale = (1.0 - slime.squash * 0.60 + (slime.vy.abs() * 0.14)).clamp(0.50, 1.65);
             let rx = base_r * w_scale;
             let ry = base_r * h_scale;
-            let sy = floor_y - slime.y * rect.height() * 0.28;
+            let sy = floor_y - slime.y * rect.height() * 0.34;
             let col = palette[slime.color_idx];
 
-            // Floor shadow
-            let shad_w = rx * (1.15 - slime.y * 0.35).clamp(0.4, 1.2);
-            painter.rect_filled(Rect::from_center_size(Pos2::new(sx, floor_y + 3.0), Vec2::new(shad_w * 2.0, 5.0)), 2.5, Color32::from_black_alpha(120));
+            // Floor shadow & bounce glow puddle
+            let shad_w = rx * (1.18 - slime.y * 0.35).clamp(0.42, 1.25);
+            painter.rect_filled(Rect::from_center_size(Pos2::new(sx, floor_y + 3.0), Vec2::new(shad_w * 2.0, 5.5)), 2.8, Color32::from_black_alpha(125));
+            painter.circle_filled(Pos2::new(sx, sy - ry * 0.55), rx * 1.48, col.linear_multiply(0.14 + band * 0.14));
 
             // Dome slime polygon
             let mut body: Vec<Pos2> = Vec::with_capacity(20);
             for k in 0..=16 {
                 let a = std::f32::consts::PI * (k as f32 / 16.0);
-                body.push(Pos2::new(sx - a.cos() * rx, sy - a.sin() * ry * 1.45));
+                body.push(Pos2::new(sx - a.cos() * rx, sy - a.sin() * ry * 1.48));
             }
-            painter.circle_filled(Pos2::new(sx, sy - ry * 0.5), rx * 1.35, col.linear_multiply(0.14));
-            painter.add(Shape::convex_polygon(body, lerp_color(col, Color32::WHITE, 0.2), Stroke::new(1.5, Color32::from_white_alpha(160))));
-            // Eyes
+            painter.add(Shape::convex_polygon(body, lerp_color(col, Color32::WHITE, 0.22 + band * 0.2), Stroke::new(1.6, Color32::from_white_alpha(175))));
+            // Glossy jelly highlight
+            painter.circle_filled(Pos2::new(sx - rx * 0.34, sy - ry * 1.02), (base_r * 0.16).max(2.0), Color32::from_white_alpha(110));
+
+            // Expressive eyes (happy arcs near apex!)
             let eye_y = sy - ry * 0.72;
+            let airborne_joy = slime.y > 0.32 && slime.vy.abs() < 0.65;
             for ex in [-rx * 0.32, rx * 0.32] {
-                painter.circle_filled(Pos2::new(sx + ex, eye_y), (base_r * 0.14).max(2.0), Color32::from_rgb(12, 14, 22));
-                painter.circle_filled(Pos2::new(sx + ex - 1.0, eye_y - 1.0), (base_r * 0.05).max(1.0), Color32::WHITE);
+                if airborne_joy {
+                    let e_r = (base_r * 0.16).max(3.0);
+                    painter.line_segment([Pos2::new(sx + ex - e_r, eye_y + 1.5), Pos2::new(sx + ex, eye_y - 2.0)], Stroke::new(2.0, Color32::from_rgb(12, 14, 22)));
+                    painter.line_segment([Pos2::new(sx + ex, eye_y - 2.0), Pos2::new(sx + ex + e_r, eye_y + 1.5)], Stroke::new(2.0, Color32::from_rgb(12, 14, 22)));
+                } else {
+                    painter.circle_filled(Pos2::new(sx + ex, eye_y), (base_r * 0.15).max(2.2), Color32::from_rgb(12, 14, 22));
+                    painter.circle_filled(Pos2::new(sx + ex - 1.0, eye_y - 1.0), (base_r * 0.055).max(1.0), Color32::WHITE);
+                }
             }
+        }
+
+        // Floating rising musical note particles
+        let mut ni = 0;
+        while ni < self.creative.slime_notes.len() {
+            let np = &mut self.creative.slime_notes[ni];
+            np.life -= dt * 0.95;
+            if np.life <= 0.0 {
+                self.creative.slime_notes.swap_remove(ni);
+                continue;
+            }
+            np.y -= np.vy * dt;
+            let nx = rect.left() + np.x * rect.width() + (np.life * 8.0).sin() * 8.0 + parallax.0 * 14.0;
+            let ny = np.y;
+            let fade = np.life.clamp(0.0, 1.0);
+            let ncol = lerp_color(palette[np.color_idx], Color32::WHITE, 0.35).linear_multiply(fade);
+            painter.circle_filled(Pos2::new(nx, ny), 3.6, ncol);
+            painter.line_segment([Pos2::new(nx + 2.8, ny), Pos2::new(nx + 2.8, ny - 13.0)], Stroke::new(1.8, ncol));
+            if np.double_note {
+                painter.circle_filled(Pos2::new(nx + 9.0, ny + 1.5), 3.6, ncol);
+                painter.line_segment([Pos2::new(nx + 11.8, ny + 1.5), Pos2::new(nx + 11.8, ny - 11.5)], Stroke::new(1.8, ncol));
+                painter.line_segment([Pos2::new(nx + 2.8, ny - 13.0), Pos2::new(nx + 11.8, ny - 11.5)], Stroke::new(2.2, ncol));
+            } else {
+                painter.line_segment([Pos2::new(nx + 2.8, ny - 13.0), Pos2::new(nx + 8.5, ny - 9.5)], Stroke::new(2.0, ncol));
+            }
+            ni += 1;
         }
     }
 
@@ -1387,31 +1475,95 @@ impl Retro3DSVisualizer {
     }
 
     fn paint_fireworks_show(&mut self, painter: &egui::Painter, rect: Rect, dt: f32, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
-        let sky = lerp_color(Color32::from_rgb(5, 6, 14), palette[0], 0.1);
+        let flash_glow = (self.envelopes.kick_punch * 0.14 + self.envelopes.snare_flash * 0.12).clamp(0.0, 0.25);
+        let sky = lerp_color(Color32::from_rgb(4, 5, 13), palette[0], 0.08 + flash_glow * 0.5);
         painter.rect_filled(rect, 0.0, sky);
         self.creative.spawn_cd = (self.creative.spawn_cd - dt).max(0.0);
 
-        if (self.envelopes.kick_punch > 0.58 || self.envelopes.snare_flash > 0.62) && self.creative.spawn_cd <= 0.0 && self.creative.sparks.len() < 140 {
-            let seed = self.time * 13.7;
-            let cx = 0.18 + (seed.sin().abs()) * 0.64;
-            let cy = 0.18 + ((seed * 1.9).cos().abs()) * 0.44;
-            let base_col_idx = ((self.time * 5.0) as usize) % 3;
-            let count = if self.envelopes.kick_punch > 0.72 { 28 } else { 18 };
-            for k in 0..count {
-                let a = (k as f32 / count as f32) * TAU + (seed % 0.6);
-                let spd = 0.16 + ((k as f32 * 0.37).sin().abs()) * 0.24 + audio.energy * 0.12;
-                let max_l = 0.9 + ((k % 4) as f32) * 0.18;
+        let want_launch = self.envelopes.kick_punch > 0.28 || self.envelopes.snare_flash > 0.30 || audio.bass > 0.42 || audio.energy > 0.24;
+        if want_launch && self.creative.spawn_cd <= 0.0 && self.creative.rockets.len() < 12 {
+            let seed = self.time * 17.3 + audio.energy * 9.0;
+            let x = 0.16 + (seed.sin().abs()) * 0.68;
+            let target_y = 0.16 + ((seed * 1.7).cos().abs()) * 0.36;
+            self.creative.rockets.push(FireworkRocket {
+                x,
+                y: 0.96,
+                target_y,
+                vy: -(0.78 + self.envelopes.smooth_energy * 0.55 + (seed * 0.7).cos().abs() * 0.25),
+                color_idx: ((self.time * 7.0) as usize) % 3,
+                burst_style: ((self.time * 3.0) as usize) % 3,
+            });
+            self.creative.spawn_cd = if self.envelopes.kick_punch > 0.55 { 0.11 } else { 0.19 };
+        }
+
+        // Advance rising mortar rockets & detonate at apex
+        let mut ri = 0;
+        while ri < self.creative.rockets.len() {
+            let prev = {
+                let r = &mut self.creative.rockets[ri];
+                let p = Pos2::new(rect.left() + r.x * rect.width() + parallax.0 * 14.0, rect.top() + r.y * rect.height() + parallax.1 * 14.0);
+                r.y += r.vy * dt;
+                r.vy *= 1.0 - 0.55 * dt;
+                p
+            };
+            let cur_y = self.creative.rockets[ri].y;
+            let tgt_y = self.creative.rockets[ri].target_y;
+            let rx = self.creative.rockets[ri].x;
+            let c_idx = self.creative.rockets[ri].color_idx;
+            let style = self.creative.rockets[ri].burst_style;
+            let cur = Pos2::new(rect.left() + rx * rect.width() + parallax.0 * 14.0, rect.top() + cur_y * rect.height() + parallax.1 * 14.0);
+            add_glow_segment(painter, prev, cur, 2.2, lerp_color(palette[c_idx], Color32::WHITE, 0.55), 0.7);
+            if cur_y <= tgt_y || self.creative.rockets[ri].vy > -0.18 {
+                let det = self.creative.rockets.swap_remove(ri);
+                // Flash halo at detonation
+                painter.circle_filled(cur, 34.0 + self.envelopes.kick_punch * 28.0, palette[det.color_idx].linear_multiply(0.32));
+                if self.creative.sparks.len() < 240 {
+                    let count = match det.burst_style {
+                        0 => 32usize, // Chrysanthemum sphere
+                        1 => 28usize, // Dual ring
+                        _ => 24usize, // Golden willow trails
+                    };
+                    let phase = self.time * 9.1;
+                    for k in 0..count {
+                        let a = (k as f32 / count as f32) * TAU + (phase % 0.5);
+                        let ring_mul = if style == 1 && k % 2 == 1 { 0.58 } else { 1.0 };
+                        let spd = (0.18 + ((k as f32 * 0.43).sin().abs()) * 0.24 + audio.energy * 0.16) * ring_mul;
+                        let max_l = if style == 2 { 1.35 } else { 0.95 + ((k % 4) as f32) * 0.18 };
+                        self.creative.sparks.push(FireworkSpark {
+                            x: det.x,
+                            y: det.y,
+                            vx: a.cos() * spd,
+                            vy: a.sin() * spd,
+                            life: max_l,
+                            max_life: max_l,
+                            color_idx: if style == 1 && k % 2 == 1 { (det.color_idx + 1) % 3 } else { (det.color_idx + (k % 2)) % 3 },
+                        });
+                    }
+                }
+            } else {
+                ri += 1;
+            }
+        }
+
+        // Sharp snare air-pops for instant micro-bursts on snappy snares
+        if self.envelopes.snare_flash > 0.52 && self.creative.sparks.len() < 200 && self.creative.spawn_cd <= 0.08 {
+            let seed = self.time * 23.1;
+            let cx = 0.22 + (seed.cos().abs()) * 0.56;
+            let cy = 0.20 + ((seed * 1.3).sin().abs()) * 0.32;
+            let c_idx = ((self.time * 11.0) as usize) % 3;
+            for k in 0..14 {
+                let a = (k as f32 / 14.0) * TAU + seed;
+                let spd = 0.16 + audio.treble * 0.18;
                 self.creative.sparks.push(FireworkSpark {
                     x: cx,
                     y: cy,
                     vx: a.cos() * spd,
                     vy: a.sin() * spd,
-                    life: max_l,
-                    max_life: max_l,
-                    color_idx: (base_col_idx + k % 2) % 3,
+                    life: 0.75,
+                    max_life: 0.75,
+                    color_idx: c_idx,
                 });
             }
-            self.creative.spawn_cd = 0.16;
         }
 
         let mut i = 0;
@@ -1423,14 +1575,14 @@ impl Retro3DSVisualizer {
                 continue;
             }
             let prev = Pos2::new(rect.left() + s.x * rect.width() + parallax.0 * 16.0, rect.top() + s.y * rect.height() + parallax.1 * 16.0);
-            s.vy += 0.22 * dt;
-            s.vx *= 1.0 - 0.8 * dt;
+            s.vy += 0.24 * dt;
+            s.vx *= 1.0 - 0.85 * dt;
             s.x += s.vx * dt;
             s.y += s.vy * dt;
             let cur = Pos2::new(rect.left() + s.x * rect.width() + parallax.0 * 16.0, rect.top() + s.y * rect.height() + parallax.1 * 16.0);
             let fade = (s.life / s.max_life).clamp(0.0, 1.0);
-            let col = palette[s.color_idx].linear_multiply(fade);
-            add_glow_segment(painter, prev, cur, 1.8 * fade + 0.6, col, fade * 0.6);
+            let col = lerp_color(palette[s.color_idx], Color32::WHITE, (fade * 0.45).clamp(0.0, 0.5)).linear_multiply(fade);
+            add_glow_segment(painter, prev, cur, 2.0 * fade + 0.7, col, fade * 0.75);
             i += 1;
         }
     }
@@ -1490,62 +1642,96 @@ impl Retro3DSVisualizer {
     }
 
     fn paint_rhythm_highway(&mut self, painter: &egui::Painter, rect: Rect, dt: f32, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 6, 14));
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 6, 15));
         let top_y = rect.top() + rect.height() * 0.14 + parallax.1 * 12.0;
-        let bot_y = rect.bottom() - rect.height() * 0.10;
-        let hit_y = rect.bottom() - rect.height() * 0.18;
-        let top_hw = rect.width() * 0.12;
-        let bot_hw = rect.width() * 0.40;
+        let bot_y = rect.bottom() - rect.height() * 0.08;
+        let hit_y = rect.bottom() - rect.height() * 0.17;
+        let top_hw = rect.width() * 0.11;
+        let bot_hw = rect.width() * 0.42;
         let cx = rect.center().x + parallax.0 * 24.0;
 
-        // Spawn beat notes cleanly from top lanes
+        // 5 spectral lanes: detect per-band rising edges + rhythmic beat cadence so notes stream reliably
         self.creative.spawn_cd = (self.creative.spawn_cd - dt).max(0.0);
-        let speed = 0.72 + self.envelopes.smooth_energy * 0.65;
-        if (self.envelopes.kick_punch > 0.6 || self.envelopes.snare_flash > 0.62) && self.creative.spawn_cd <= 0.0 && self.creative.notes.len() < 36 {
-            let mut best_lane = 0usize;
-            for l in 1..5 {
-                if audio.bands[l * 6] > audio.bands[best_lane * 6] {
-                    best_lane = l;
-                }
+        self.creative.highway_beat_timer = (self.creative.highway_beat_timer - dt).max(0.0);
+        let speed = 0.72 + self.envelopes.smooth_energy * 0.58;
+
+        const LANE_RANGES: [(usize, usize); 5] = [(0, 5), (5, 10), (10, 17), (17, 24), (24, 32)];
+        let mut lane_delta = [0.0_f32; 5];
+        let mut lane_level = [0.0_f32; 5];
+        let mut best_lane = 0usize;
+        let mut best_score = -1.0_f32;
+        for (l, &(s, e)) in LANE_RANGES.iter().enumerate() {
+            let count = (e - s).max(1) as f32;
+            let cur: f32 = audio.bands[s..e].iter().sum::<f32>() / count;
+            let prev: f32 = self.creative.prev_bands[s..e].iter().sum::<f32>() / count;
+            let d = (cur - prev).max(0.0);
+            lane_level[l] = cur;
+            lane_delta[l] = d;
+            let score = d * 3.0 + cur * 0.45;
+            if score > best_score {
+                best_score = score;
+                best_lane = l;
             }
-            self.creative.notes.push(RhythmNote { lane: best_lane, z: 0.02, color_idx: best_lane % 3 });
-            if self.envelopes.kick_punch > 0.75 {
-                self.creative.notes.push(RhythmNote { lane: (best_lane + 2) % 5, z: 0.02, color_idx: ((best_lane + 1) % 3) });
+        }
+        let max_delta = lane_delta[best_lane];
+        let beat_trigger = max_delta > 0.032
+            || self.envelopes.kick_punch > 0.28
+            || self.envelopes.snare_flash > 0.30
+            || (self.creative.highway_beat_timer <= 0.0 && audio.energy > 0.04);
+
+        if beat_trigger && self.creative.spawn_cd <= 0.0 && self.creative.notes.len() < 44 {
+            self.creative.notes.push(RhythmNote { lane: best_lane, z: 0.015, color_idx: best_lane % 3 });
+            // Double chord on strong transients or multi-band peaks
+            let second_lane = (best_lane + 2 + ((self.time * 3.0) as usize % 2)) % 5;
+            if self.envelopes.kick_punch > 0.48 || lane_delta[second_lane] > 0.038 {
+                self.creative.notes.push(RhythmNote { lane: second_lane, z: 0.015, color_idx: second_lane % 3 });
             }
-            self.creative.spawn_cd = 0.16;
+            self.creative.spawn_cd = 0.095;
+            self.creative.highway_beat_timer = (0.34 - self.envelopes.smooth_energy * 0.14).clamp(0.15, 0.34);
         }
 
-        // Highway deck trapezoid + 5 perspective lanes
+        // Highway deck trapezoid + glowing scrolling frets + 5 perspective lanes
         add_quad_gradient(
             painter,
             [Pos2::new(cx - top_hw, top_y), Pos2::new(cx + top_hw, top_y), Pos2::new(cx + bot_hw, bot_y), Pos2::new(cx - bot_hw, bot_y)],
-            [Color32::from_rgb(16, 14, 28), Color32::from_rgb(16, 14, 28), Color32::from_rgb(26, 22, 44), Color32::from_rgb(26, 22, 44)],
+            [Color32::from_rgb(13, 12, 24), Color32::from_rgb(13, 12, 24), Color32::from_rgb(24, 20, 42), Color32::from_rgb(24, 20, 42)],
         );
+        // Perspective scrolling fret bars
+        let fret_scroll = (self.time * speed * 4.5) % 1.0;
+        for f in 0..8 {
+            let zf = (f as f32 + fret_scroll) / 8.0;
+            let persp = zf * zf * 0.55 + zf * 0.45;
+            let fy = egui::lerp(top_y..=bot_y, persp);
+            let hw = egui::lerp(top_hw..=bot_hw, persp);
+            painter.line_segment([Pos2::new(cx - hw, fy), Pos2::new(cx + hw, fy)], Stroke::new(1.0 + persp * 1.1, palette[0].linear_multiply(0.14 + persp * 0.18)));
+        }
         for l in 0..=5 {
             let u = (l as f32 / 5.0) * 2.0 - 1.0;
             let p0 = Pos2::new(cx + u * top_hw, top_y);
             let p1 = Pos2::new(cx + u * bot_hw, bot_y);
-            painter.line_segment([p0, p1], Stroke::new(if l == 0 || l == 5 { 2.2 } else { 1.0 }, palette[0].linear_multiply(0.45)));
+            painter.line_segment([p0, p1], Stroke::new(if l == 0 || l == 5 { 2.6 } else { 1.2 }, palette[0].linear_multiply(if l == 0 || l == 5 { 0.72 } else { 0.35 })));
         }
 
+        // Strum line receptors
         let hit_t = (hit_y - top_y) / (bot_y - top_y).max(1.0);
         let hit_hw = egui::lerp(top_hw..=bot_hw, hit_t);
         for l in 0..5 {
-            self.creative.lane_flash[l] = (self.creative.lane_flash[l] - dt * 4.0).max(0.0);
+            self.creative.lane_flash[l] = (self.creative.lane_flash[l] - dt * 4.5).max(0.0);
             let u = ((l as f32 + 0.5) / 5.0) * 2.0 - 1.0;
             let rx = cx + u * hit_hw;
             let col = palette[l % 3];
-            let flash = self.creative.lane_flash[l];
-            let r = (rect.width() * 0.022).clamp(9.0, 18.0) * (1.0 + flash * 0.35);
-            painter.circle_filled(Pos2::new(rx, hit_y), r, col.linear_multiply(0.18 + flash * 0.65));
-            painter.circle_stroke(Pos2::new(rx, hit_y), r, Stroke::new(2.0, lerp_color(col, Color32::WHITE, flash)));
+            let flash = self.creative.lane_flash[l].max(lane_level[l] * 0.45);
+            let r = (rect.width() * 0.022).clamp(10.0, 19.0) * (1.0 + flash * 0.35);
+            painter.circle_filled(Pos2::new(rx, hit_y), r * (1.1 + flash * 0.5), col.linear_multiply(0.18 + flash * 0.55));
+            painter.circle_stroke(Pos2::new(rx, hit_y), r, Stroke::new(2.2, lerp_color(col, Color32::WHITE, flash)));
         }
 
         let mut i = 0;
         while i < self.creative.notes.len() {
             let n = &mut self.creative.notes[i];
+            let prev_z = (n.z - 0.045).max(0.01);
             n.z += speed * dt;
-            if (n.z - hit_t).abs() < 0.035 {
+            if (n.z - hit_t).abs() < 0.032 {
                 self.creative.lane_flash[n.lane] = 1.0;
             }
             if n.z > 1.05 {
@@ -1553,14 +1739,20 @@ impl Retro3DSVisualizer {
                 continue;
             }
             let persp = n.z * n.z * 0.55 + n.z * 0.45;
+            let prev_persp = prev_z * prev_z * 0.55 + prev_z * 0.45;
             let y = egui::lerp(top_y..=bot_y, persp);
+            let py = egui::lerp(top_y..=bot_y, prev_persp);
             let hw = egui::lerp(top_hw..=bot_hw, persp);
+            let phw = egui::lerp(top_hw..=bot_hw, prev_persp);
             let u = ((n.lane as f32 + 0.5) / 5.0) * 2.0 - 1.0;
             let x = cx + u * hw;
-            let nr = (rect.width() * 0.014 + persp * 10.0).clamp(5.0, 18.0);
+            let px = cx + u * phw;
+            let nr = (rect.width() * 0.014 + persp * 11.0).clamp(5.0, 20.0);
             let col = palette[n.color_idx];
-            painter.circle_filled(Pos2::new(x, y), nr * 1.4, col.linear_multiply(0.24));
-            painter.circle_filled(Pos2::new(x, y), nr, lerp_color(col, Color32::WHITE, 0.45));
+            add_glow_segment(painter, Pos2::new(px, py), Pos2::new(x, y), nr * 0.48, col.linear_multiply(0.55), 0.35);
+            painter.circle_filled(Pos2::new(x, y), nr * 1.45, col.linear_multiply(0.24));
+            painter.circle_filled(Pos2::new(x, y), nr, col);
+            painter.circle_filled(Pos2::new(x, y), nr * 0.52, Color32::WHITE.linear_multiply(0.85));
             i += 1;
         }
     }
