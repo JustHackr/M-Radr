@@ -504,13 +504,24 @@ fn list(ui: &mut Ui, rows: &Rows, liked: &HashSet<String>, tracks: &[Track], sho
             let (a, b) = (&tracks[idx_a], &tracks[idx_b]);
             let tr = store.transition_between(playlist_id, &a.id, &b.id);
             let (label, accent_tint) = match tr {
-                Some(t) => (format!("{} • {:.1}s", t.preset.label(), t.overlap_ms as f32 / 1000.0), t.preset != crate::mix::MixPreset::Auto),
+                Some(t) => {
+                    let cue = match (t.out_start_ms, t.intro_cue_ms) {
+                        (Some(out_ms), in_ms) if in_ms > 0 => format!(" · {} → {}", super::fmt_time(out_ms / 1000), super::fmt_time(in_ms / 1000)),
+                        (Some(out_ms), _) => format!(" · @ {}", super::fmt_time(out_ms / 1000)),
+                        (None, in_ms) if in_ms > 0 => format!(" · → {}", super::fmt_time(in_ms / 1000)),
+                        (None, _) => String::new(),
+                    };
+                    let custom_cued = t.out_start_ms.is_some() || t.intro_cue_ms > 0;
+                    (format!("{} • {:.1}s{cue}", t.preset.label(), t.overlap_ms as f32 / 1000.0), t.preset != crate::mix::MixPreset::Auto || custom_cued)
+                }
                 None => ("Auto • 6.0s".to_owned(), false),
             };
             let (row_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), PILL_ROW_H), Sense::hover());
             let line_x = row_rect.left() + 34.0;
             ui.painter().vline(line_x, row_rect.y_range(), egui::Stroke::new(1.5, theme::glass(0.16)));
-            let pill_rect = Rect::from_min_size(pos2(line_x + 14.0, row_rect.center().y - 11.0), vec2(124.0, 22.0));
+            let g = ui.painter().layout_no_wrap(label.clone(), theme::semibold(11.5), rows.accent);
+            let pill_w = (g.size().x + 24.0).max(124.0);
+            let pill_rect = Rect::from_min_size(pos2(line_x + 14.0, row_rect.center().y - 11.0), vec2(pill_w, 22.0));
             let resp = widgets::named(ui.interact(pill_rect, ui.scope_id().with(("mix-pill", idx_a)), Sense::click()), &label).on_hover_cursor(egui::CursorIcon::PointingHand);
             let fill = if resp.hovered() {
                 theme::with_alpha(rows.accent, 0.24)

@@ -3133,9 +3133,20 @@ impl Backend {
         };
         let lead_ms = 3500u32;
         let out_total_ms = from.duration.filter(|&d| d > 0).map(|d| d as u64 * 1000).unwrap_or_else(|| out_shared.length_ms());
-        let out_seek_ms = out_total_ms.saturating_sub(u64::from(spec.outro_cue_ms) + u64::from(lead_ms));
-        let effective_lead = out_total_ms.saturating_sub(u64::from(spec.outro_cue_ms)).min(u64::from(lead_ms)) as u32;
-        let in_seek_ms = u64::from(spec.intro_cue_ms);
+        let in_total_ms = to.duration.filter(|&d| d > 0).map(|d| d as u64 * 1000).unwrap_or_else(|| in_shared.length_ms());
+        let overlap_u64 = u64::from(spec.overlap_ms);
+        let out_start_point = match spec.out_start_ms {
+            Some(ms) if out_total_ms > overlap_u64 => u64::from(ms).min(out_total_ms.saturating_sub(overlap_u64)),
+            Some(ms) => u64::from(ms),
+            None => out_total_ms.saturating_sub(u64::from(spec.outro_cue_ms)),
+        };
+        let out_seek_ms = out_start_point.saturating_sub(u64::from(lead_ms));
+        let effective_lead = out_start_point.min(u64::from(lead_ms)) as u32;
+        let in_seek_ms = if in_total_ms > overlap_u64 {
+            u64::from(spec.intro_cue_ms).min(in_total_ms.saturating_sub(overlap_u64))
+        } else {
+            u64::from(spec.intro_cue_ms)
+        };
 
         let watch = tokio::spawn({
             let (os, is, moot) = (out_shared.clone(), in_shared.clone(), moot.clone());

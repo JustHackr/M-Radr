@@ -17,6 +17,7 @@ const META_DB: &str = "mix_meta.db";
 
 pub const MIN_OVERLAP_MS: u32 = 500;
 pub const MAX_OVERLAP_MS: u32 = 16_000;
+pub const MAX_CUE_MS: u32 = 3_600_000;
 pub const MIN_EQ_DB: f32 = -24.0;
 pub const MAX_EQ_DB: f32 = 6.0;
 
@@ -203,8 +204,13 @@ pub struct TrackTransition {
     pub preset: MixPreset,
     /// Duration of the overlapping crossfade window in milliseconds.
     pub overlap_ms: u32,
-    /// Distance before Track A's end where Track B enters and curves begin (`t = 0`).
+    /// Distance before Track A's end where Track B enters and curves begin (`t = 0`),
+    /// used when `out_start_ms` is `None`.
     pub outro_cue_ms: u32,
+    /// Optional timestamp from Track A's start (in ms) where the transition begins anywhere
+    /// in the song. `None` triggers relative to Track A's end via `outro_cue_ms`.
+    #[serde(default)]
+    pub out_start_ms: Option<u32>,
     /// Start offset into Track B where the transition enters (`t = 0`).
     pub intro_cue_ms: u32,
     pub out_curves: TrackCurves,
@@ -359,6 +365,7 @@ impl TrackTransition {
             preset,
             overlap_ms,
             outro_cue_ms: overlap_ms,
+            out_start_ms: None,
             intro_cue_ms: 0,
             out_curves,
             in_curves,
@@ -367,14 +374,16 @@ impl TrackTransition {
 
     pub fn apply_preset(&mut self, preset: MixPreset, meta_a: Option<&TrackAudioMeta>, meta_b: Option<&TrackAudioMeta>) {
         let mut next = Self::from_preset(self.from_track_id.clone(), self.to_track_id.clone(), preset, meta_a, meta_b);
+        next.out_start_ms = self.out_start_ms;
         next.intro_cue_ms = self.intro_cue_ms;
         *self = next;
     }
 
     pub fn sanitize(&mut self) {
         self.overlap_ms = self.overlap_ms.clamp(MIN_OVERLAP_MS, MAX_OVERLAP_MS);
-        self.outro_cue_ms = self.outro_cue_ms.max(self.overlap_ms).min(45_000);
-        self.intro_cue_ms = self.intro_cue_ms.min(45_000);
+        self.outro_cue_ms = self.outro_cue_ms.max(self.overlap_ms).min(MAX_CUE_MS);
+        self.out_start_ms = self.out_start_ms.map(|ms| ms.min(MAX_CUE_MS));
+        self.intro_cue_ms = self.intro_cue_ms.min(MAX_CUE_MS);
         self.out_curves.sanitize();
         self.in_curves.sanitize();
     }
@@ -652,6 +661,19 @@ mod tests {
         assert!(harmonic_compatible(Some("8A"), Some("9A")));
         assert!(harmonic_compatible(Some("12A"), Some("1A")));
         assert!(!harmonic_compatible(Some("8A"), Some("3A")));
+    }
+
+    #[test]
+    fn arbitrary_song_cue_timestamps_persist_and_survive_preset_change() {
+        let mut tr = TrackTransition::from_preset("a".into(), "b".into(), MixPreset::Fade, None, None);
+        tr.out_start_ms = Some(105_000);
+        tr.intro_cue_ms = 92_000;
+        tr.sanitize();
+        assert_eq!(tr.out_start_ms, Some(105_000));
+        assert_eq!(tr.intro_cue_ms, 92_000);
+        tr.apply_preset(MixPreset::Rise, None, None);
+        assert_eq!(tr.out_start_ms, Some(105_000));
+        assert_eq!(tr.intro_cue_ms, 92_000);
     }
 
     #[test]

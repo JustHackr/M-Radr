@@ -1478,6 +1478,7 @@ impl App {
         let spec = self.active_mix_transition().map(|t| crate::audio::MixSpec {
             overlap_ms: t.overlap_ms,
             outro_cue_ms: t.outro_cue_ms,
+            out_start_ms: t.out_start_ms,
             intro_cue_ms: t.intro_cue_ms,
             out_curves: t.out_curves.clone(),
             in_curves: t.in_curves.clone(),

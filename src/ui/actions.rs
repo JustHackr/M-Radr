@@ -731,6 +731,7 @@ impl App {
                 let spec = crate::audio::MixSpec {
                     overlap_ms: transition.overlap_ms,
                     outro_cue_ms: transition.outro_cue_ms,
+                    out_start_ms: transition.out_start_ms,
                     intro_cue_ms: transition.intro_cue_ms,
                     out_curves: transition.out_curves,
                     in_curves: transition.in_curves,

@@ -90,6 +90,21 @@ impl TransitionEditor {
         let meta_a = app.mix_store.meta(&self.from.id).cloned();
         let meta_b = app.mix_store.meta(&self.to.id).cloned();
         let previewing = app.audio.status.previewing.load(std::sync::atomic::Ordering::Relaxed);
+        let live_dur_s = app
+            .current()
+            .is_some_and(|t| t.id == self.from.id)
+            .then(|| (app.audio.status.duration_ms.load(std::sync::atomic::Ordering::Relaxed) / 1000) as u32)
+            .filter(|&d| d > 0);
+        let dur_a_s = self.from.duration.filter(|&d| d > 0).or(live_dur_s).unwrap_or(240);
+        let dur_b_s = self.to.duration.filter(|&d| d > 0).unwrap_or(240);
+        let playhead_a_ms = app
+            .current()
+            .is_some_and(|t| t.id == self.from.id)
+            .then(|| app.current_at().as_millis().min(u128::from(u32::MAX)) as u32);
+        let playhead_b_ms = app
+            .current()
+            .is_some_and(|t| t.id == self.to.id)
+            .then(|| app.current_at().as_millis().min(u128::from(u32::MAX)) as u32);
 
         let modal = egui::Modal::new(modal_id)
             .frame(notes::surface())
@@ -106,8 +121,8 @@ impl TransitionEditor {
                             accent,
                             meta_a.as_ref(),
                             meta_b.as_ref(),
+                            (dur_a_s, dur_b_s, playhead_a_ms, playhead_b_ms),
                             previewing,
-                            &mut app.actions,
                         );
                         (changed, close, toggle_preview)
                     })
@@ -147,9 +162,10 @@ impl TransitionEditor {
         accent: Color32,
         meta_a: Option<&TrackAudioMeta>,
         meta_b: Option<&TrackAudioMeta>,
+        cues: (u32, u32, Option<u32>, Option<u32>),
         previewing: bool,
-        _acts: &mut Vec<Action>,
     ) -> (bool, bool, bool) {
+        let (dur_a_s, dur_b_s, playhead_a_ms, playhead_b_ms) = cues;
         let mut changed = false;
         let mut close = false;
         let mut toggle_preview = false;
@@ -204,21 +220,25 @@ impl TransitionEditor {
         // Overlapping outro/intro window waveform + drag handle
         changed |= self.draw_overlap_window(ui, out_color, in_color, meta_a, meta_b);
 
-        // Timing sliders (Overlap duration + Outro / Intro cues)
+        // Timing & Cue sliders (Overlap duration + Transition anywhere in Track A / Track B)
+        let overlap_s = self.transition.overlap_ms as f32 / 1000.0;
+        let max_a_s = (dur_a_s as f32 - overlap_s).max(1.0);
+        let max_b_s = (dur_b_s as f32 - overlap_s).max(1.0);
+
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-            let mut overlap_s = self.transition.overlap_ms as f32 / 1000.0;
+            let mut ov_s = overlap_s;
             ui.label(egui::RichText::new("Overlap").font(theme::semibold(12.5)).color(theme::text_dim()));
             if ui
                 .add(
-                    egui::Slider::new(&mut overlap_s, MIN_OVERLAP_MS as f32 / 1000.0..=MAX_OVERLAP_MS as f32 / 1000.0)
+                    egui::Slider::new(&mut ov_s, MIN_OVERLAP_MS as f32 / 1000.0..=MAX_OVERLAP_MS as f32 / 1000.0)
                         .suffix(" s")
                         .step_by(0.1),
                 )
                 .changed()
             {
                 let prev_overlap = self.transition.overlap_ms;
-                self.transition.overlap_ms = (overlap_s * 1000.0).round() as u32;
+                self.transition.overlap_ms = (ov_s * 1000.0).round() as u32;
                 if self.transition.outro_cue_ms <= prev_overlap {
                     self.transition.outro_cue_ms = self.transition.overlap_ms;
                 } else {
@@ -226,26 +246,63 @@ impl TransitionEditor {
                 }
                 changed = true;
             }
+        });
 
-            ui.add_space(8.0);
-            let mut outro_s = self.transition.outro_cue_ms as f32 / 1000.0;
-            ui.label(egui::RichText::new("Outro cue").font(theme::semibold(12.5)).color(theme::text_dim()));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+            ui.label(egui::RichText::new("Track A Out").font(theme::semibold(12.5)).color(out_color));
+            let is_end = self.transition.out_start_ms.is_none();
+            if widgets::pill(ui, "At Outro", None, is_end).clicked() {
+                self.transition.out_start_ms = None;
+                self.transition.outro_cue_ms = self.transition.overlap_ms;
+                changed = true;
+            }
+            let mut out_s = self
+                .transition
+                .out_start_ms
+                .map_or((dur_a_s as f32 - self.transition.outro_cue_ms as f32 / 1000.0).max(0.0), |ms| ms as f32 / 1000.0)
+                .clamp(0.0, max_a_s);
+            ui.spacing_mut().slider_width = 175.0;
             if ui
-                .add(egui::Slider::new(&mut outro_s, (self.transition.overlap_ms as f32 / 1000.0)..=24.0).suffix(" s").step_by(0.1))
+                .add(
+                    egui::Slider::new(&mut out_s, 0.0..=max_a_s)
+                        .step_by(0.5)
+                        .custom_formatter(|v, _| super::fmt_time(v.max(0.0).round() as u32)),
+                )
                 .changed()
             {
-                self.transition.outro_cue_ms = (outro_s * 1000.0).round() as u32;
+                self.transition.out_start_ms = Some((out_s * 1000.0).round() as u32);
+                changed = true;
+            }
+            if let Some(cur_ms) = playhead_a_ms
+                && widgets::pill(ui, &format!("Use Now ({})", super::fmt_time(cur_ms / 1000)), None, false).clicked()
+            {
+                self.transition.out_start_ms = Some(cur_ms.min((max_a_s * 1000.0).round() as u32));
                 changed = true;
             }
 
-            ui.add_space(8.0);
-            let mut intro_s = self.transition.intro_cue_ms as f32 / 1000.0;
-            ui.label(egui::RichText::new("Intro cue").font(theme::semibold(12.5)).color(theme::text_dim()));
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("Track B In").font(theme::semibold(12.5)).color(in_color));
+            let mut in_s = (self.transition.intro_cue_ms as f32 / 1000.0).clamp(0.0, max_b_s);
             if ui
-                .add(egui::Slider::new(&mut intro_s, 0.0..=24.0).suffix(" s").step_by(0.1))
+                .add(
+                    egui::Slider::new(&mut in_s, 0.0..=max_b_s)
+                        .step_by(0.5)
+                        .custom_formatter(|v, _| super::fmt_time(v.max(0.0).round() as u32)),
+                )
                 .changed()
             {
-                self.transition.intro_cue_ms = (intro_s * 1000.0).round() as u32;
+                self.transition.intro_cue_ms = (in_s * 1000.0).round() as u32;
+                changed = true;
+            }
+            if self.transition.intro_cue_ms > 0 && widgets::pill(ui, "0:00", None, false).clicked() {
+                self.transition.intro_cue_ms = 0;
+                changed = true;
+            }
+            if let Some(cur_ms) = playhead_b_ms
+                && widgets::pill(ui, &format!("Use Now ({})", super::fmt_time(cur_ms / 1000)), None, false).clicked()
+            {
+                self.transition.intro_cue_ms = cur_ms.min((max_b_s * 1000.0).round() as u32);
                 changed = true;
             }
         });
@@ -339,12 +396,21 @@ impl TransitionEditor {
         // Top lane: Track A (left edge to overlap_right)
         let lane_a = Rect::from_min_max(pos2(rect.left() + 14.0, rect.top() + 10.0), pos2(overlap_right, rect.center().y - 3.0));
         paint_env_bars(p, lane_a, meta_a.map(|m| m.outro_env.as_slice()).unwrap_or(&[]), out_color, true);
-        p.text(pos2(lane_a.left() + 4.0, lane_a.top() + 1.0), Align2::LEFT_TOP, "Track A Outro", theme::semibold(10.5), out_color);
+        let a_lbl = match self.transition.out_start_ms {
+            Some(ms) => format!("Track A Out @ {}", super::fmt_time(ms / 1000)),
+            None => format!("Track A Outro (-{:.1}s)", self.transition.outro_cue_ms as f32 / 1000.0),
+        };
+        p.text(pos2(lane_a.left() + 4.0, lane_a.top() + 1.0), Align2::LEFT_TOP, a_lbl, theme::semibold(10.5), out_color);
 
         // Bottom lane: Track B (overlap_left to right edge)
         let lane_b = Rect::from_min_max(pos2(overlap_left, rect.center().y + 3.0), pos2(rect.right() - 14.0, rect.bottom() - 10.0));
         paint_env_bars(p, lane_b, meta_b.map(|m| m.intro_env.as_slice()).unwrap_or(&[]), in_color, false);
-        p.text(pos2(lane_b.right() - 4.0, lane_b.bottom() - 1.0), Align2::RIGHT_BOTTOM, "Track B Intro", theme::semibold(10.5), in_color);
+        let b_lbl = if self.transition.intro_cue_ms > 0 {
+            format!("Track B In @ {}", super::fmt_time(self.transition.intro_cue_ms / 1000))
+        } else {
+            "Track B Intro (0:00)".to_owned()
+        };
+        p.text(pos2(lane_b.right() - 4.0, lane_b.bottom() - 1.0), Align2::RIGHT_BOTTOM, b_lbl, theme::semibold(10.5), in_color);
 
         // Interactive right-edge drag handle for overlap duration
         let handle_rect = Rect::from_center_size(pos2(overlap_right, rect.center().y), vec2(14.0, rect.height() - 10.0));

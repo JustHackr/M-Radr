@@ -601,6 +601,7 @@ struct FadeGains {
 pub struct MixSpec {
     pub overlap_ms: u32,
     pub outro_cue_ms: u32,
+    pub out_start_ms: Option<u32>,
     pub intro_cue_ms: u32,
     pub out_curves: crate::mix::TrackCurves,
     pub in_curves: crate::mix::TrackCurves,
@@ -3730,13 +3731,16 @@ fn run(
             // it's known). (The fade's in real time: more of the song when faster.) Not a
             // podcast feed's file: the ads its host puts in make it run longer than YouTube
             // Music's length, so it plays to its real end.
+            let mix_at_start = next_mix.as_ref().and_then(|m| m.out_start_ms);
             let mix_lead = next_mix.as_ref().map(|m| Duration::from_millis(m.outro_cue_ms.max(m.overlap_ms) as u64)).unwrap_or(Duration::ZERO);
+            let mix_overlap = next_mix.as_ref().map(|m| Duration::from_millis(m.overlap_ms as u64).mul_f32(speed.get()));
             let crossfade = if !mix_lead.is_zero() {
                 mix_lead.mul_f32(speed.get())
             } else {
                 Duration::from_millis(status.crossfade_ms.load(Ordering::Relaxed) as u64).mul_f32(speed.get())
             };
-            let fades = !crossfade.is_zero() && shared.as_ref().is_some_and(|s| s.error().is_none() && !s.feed && !s.is_live());
+            let fades = (!crossfade.is_zero() || mix_at_start.is_some())
+                && shared.as_ref().is_some_and(|s| s.error().is_none() && !s.feed && !s.is_live());
             // Where its music ends is looked for a while before, once it's all here: a
             // second decoder then never waits on (or steers) the download. (Long mixes,
             // never kept whole, end as before.)
@@ -3756,15 +3760,28 @@ fn run(
                     }
                 });
             }
+            let mix_due = if let Some(start_ms) = mix_at_start {
+                let cue = Duration::from_millis(u64::from(start_ms));
+                let overlap = mix_overlap.unwrap_or(crossfade);
+                let target = match music_end(length, tail_known(&tail)).or(length) {
+                    Some(end) if end > overlap => cue.min(end.saturating_sub(overlap)),
+                    Some(end) => end / 2,
+                    None => cue,
+                };
+                seek_done == seek_seq
+                    && length.is_none_or(|d| d > Duration::from_millis(500))
+                    && pos >= target
+            } else {
+                music_end(length, tail_known(&tail))
+                    .filter(|e| *e > crossfade)
+                    .or(length)
+                    .is_some_and(|end| end > crossfade && pos + crossfade >= end)
+            };
             if !ending_sent
                 && fades
                 && !status.hushed.load(Ordering::Relaxed)
                 && !status.stop_at_end.load(Ordering::Relaxed)
-                // A song with hardly any music before its silence crossfades from its
-                // end, as before.
-                && let Some(end) = music_end(length, tail_known(&tail)).filter(|e| *e > crossfade).or(length)
-                && end > crossfade
-                && pos + crossfade >= end
+                && mix_due
             {
                 ending_sent = true;
                 let _ = events.send(AudioEvent::Ending { generation: current });
