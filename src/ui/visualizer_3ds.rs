@@ -67,6 +67,20 @@ pub enum VisualizerPreset {
     CircularScope,
     AuroraCurtain,
     VfdMatrixScope,
+    // Fun & Playful
+    AudioLavaLamp,
+    BouncingSlimes,
+    PinballMatrix,
+    FireworksShow,
+    EqualizerCity,
+    RhythmHighway,
+    // Abstract & Generative
+    SpirographLissajous,
+    SacredGeometry,
+    VoronoiCells,
+    LiquidRipples,
+    DNAHelix,
+    GravityBlackHole,
     // Previous lightweight presets kept selectable for comparison/testing.
     TestTunnel3DS,
     TestStarfield3DS,
@@ -75,7 +89,7 @@ pub enum VisualizerPreset {
 }
 
 impl VisualizerPreset {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 28] = [
         Self::BlurredCover,
         Self::StarFox3DS,
         Self::Excitebike3DS,
@@ -88,6 +102,18 @@ impl VisualizerPreset {
         Self::CircularScope,
         Self::AuroraCurtain,
         Self::VfdMatrixScope,
+        Self::AudioLavaLamp,
+        Self::BouncingSlimes,
+        Self::PinballMatrix,
+        Self::FireworksShow,
+        Self::EqualizerCity,
+        Self::RhythmHighway,
+        Self::SpirographLissajous,
+        Self::SacredGeometry,
+        Self::VoronoiCells,
+        Self::LiquidRipples,
+        Self::DNAHelix,
+        Self::GravityBlackHole,
         Self::TestTunnel3DS,
         Self::TestStarfield3DS,
         Self::TestOcean3DS,
@@ -112,6 +138,24 @@ impl VisualizerPreset {
         Self::VfdMatrixScope,
     ];
 
+    pub const FUN: [Self; 6] = [
+        Self::AudioLavaLamp,
+        Self::BouncingSlimes,
+        Self::PinballMatrix,
+        Self::FireworksShow,
+        Self::EqualizerCity,
+        Self::RhythmHighway,
+    ];
+
+    pub const ABSTRACT: [Self; 6] = [
+        Self::SpirographLissajous,
+        Self::SacredGeometry,
+        Self::VoronoiCells,
+        Self::LiquidRipples,
+        Self::DNAHelix,
+        Self::GravityBlackHole,
+    ];
+
     pub const LEGACY_TESTS: [Self; 4] = [
         Self::TestTunnel3DS,
         Self::TestStarfield3DS,
@@ -133,6 +177,18 @@ impl VisualizerPreset {
             Self::CircularScope => "circular_scope",
             Self::AuroraCurtain => "aurora_curtain",
             Self::VfdMatrixScope => "vfd_matrix_scope",
+            Self::AudioLavaLamp => "lava_lamp",
+            Self::BouncingSlimes => "bouncing_slimes",
+            Self::PinballMatrix => "neon_pinball",
+            Self::FireworksShow => "fireworks_show",
+            Self::EqualizerCity => "eq_city",
+            Self::RhythmHighway => "rhythm_highway",
+            Self::SpirographLissajous => "spirograph_lissajous",
+            Self::SacredGeometry => "sacred_geometry",
+            Self::VoronoiCells => "voronoi_cells",
+            Self::LiquidRipples => "liquid_ripples",
+            Self::DNAHelix => "dna_helix",
+            Self::GravityBlackHole => "event_horizon",
             Self::TestTunnel3DS => "tunnel_3ds",
             Self::TestStarfield3DS => "starfield_3ds",
             Self::TestOcean3DS => "ocean_3ds",
@@ -153,6 +209,18 @@ impl VisualizerPreset {
             "scope" | "circular_scope" | "oscilloscope" => Self::CircularScope,
             "aurora" | "aurora_curtain" => Self::AuroraCurtain,
             "vfd_matrix" | "vfd_matrix_scope" => Self::VfdMatrixScope,
+            "lava_lamp" => Self::AudioLavaLamp,
+            "bouncing_slimes" => Self::BouncingSlimes,
+            "neon_pinball" => Self::PinballMatrix,
+            "fireworks_show" => Self::FireworksShow,
+            "eq_city" => Self::EqualizerCity,
+            "rhythm_highway" => Self::RhythmHighway,
+            "spirograph_lissajous" => Self::SpirographLissajous,
+            "sacred_geometry" => Self::SacredGeometry,
+            "voronoi_cells" => Self::VoronoiCells,
+            "liquid_ripples" => Self::LiquidRipples,
+            "dna_helix" => Self::DNAHelix,
+            "event_horizon" => Self::GravityBlackHole,
             "tunnel_3ds" | "test_tunnel" => Self::TestTunnel3DS,
             "starfield_3ds" | "test_starfield" => Self::TestStarfield3DS,
             "ocean_3ds" | "test_ocean" => Self::TestOcean3DS,
@@ -175,6 +243,18 @@ impl VisualizerPreset {
             Self::CircularScope => "Oscilloscope Halo",
             Self::AuroraCurtain => "Northern Aurora",
             Self::VfdMatrixScope => "VFD Matrix Scope",
+            Self::AudioLavaLamp => "Lava Lamp",
+            Self::BouncingSlimes => "Beat Slimes",
+            Self::PinballMatrix => "Neon Pinball",
+            Self::FireworksShow => "Beat Fireworks",
+            Self::EqualizerCity => "Neon Rain City",
+            Self::RhythmHighway => "Synth Highway",
+            Self::SpirographLissajous => "Lissajous Harmonics",
+            Self::SacredGeometry => "Sacred Mandala",
+            Self::VoronoiCells => "Stained Voronoi",
+            Self::LiquidRipples => "Sonic Ripples",
+            Self::DNAHelix => "Double Helix",
+            Self::GravityBlackHole => "Event Horizon",
             Self::TestTunnel3DS => "Test: Tunnel",
             Self::TestStarfield3DS => "Test: Starfield",
             Self::TestOcean3DS => "Test: Ocean",
@@ -620,6 +700,96 @@ impl Default for ModernState {
     }
 }
 
+struct FireworkSpark {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    life: f32,
+    max_life: f32,
+    color_idx: usize,
+}
+
+struct SlimeAgent {
+    x: f32,
+    y: f32,
+    vy: f32,
+    squash: f32,
+    color_idx: usize,
+    phase: f32,
+}
+
+struct PinballBall {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    color_idx: usize,
+}
+
+struct RhythmNote {
+    lane: usize,
+    z: f32,
+    color_idx: usize,
+}
+
+struct RippleRing {
+    x: f32,
+    y: f32,
+    radius: f32,
+    alpha: f32,
+    color_idx: usize,
+}
+
+struct CreativeState {
+    sparks: Vec<FireworkSpark>,
+    slimes: Vec<SlimeAgent>,
+    balls: Vec<PinballBall>,
+    notes: Vec<RhythmNote>,
+    ripples: Vec<RippleRing>,
+    spawn_cd: f32,
+    lane_flash: [f32; 5],
+}
+
+impl Default for CreativeState {
+    fn default() -> Self {
+        let slimes = (0..7)
+            .map(|i| {
+                let fi = i as f32;
+                SlimeAgent {
+                    x: 0.14 + (i as f32 / 6.0) * 0.72,
+                    y: 0.0,
+                    vy: 0.0,
+                    squash: 0.0,
+                    color_idx: i % 3,
+                    phase: fi * 0.9,
+                }
+            })
+            .collect();
+        let balls = (0..4)
+            .map(|i| {
+                let fi = i as f32;
+                PinballBall {
+                    x: 0.25 + (i as f32 * 0.16),
+                    y: 0.28 + (i % 2) as f32 * 0.25,
+                    vx: (fi * 1.7 + 0.6).cos() * 0.35,
+                    vy: (fi * 2.3 + 0.5).sin() * 0.42,
+                    color_idx: i % 3,
+                }
+            })
+            .collect();
+        Self {
+            sparks: Vec::with_capacity(180),
+            slimes,
+            balls,
+            notes: Vec::with_capacity(48),
+            ripples: Vec::with_capacity(32),
+            spawn_cd: 0.0,
+            lane_flash: [0.0; 5],
+        }
+    }
+}
+
 pub struct Retro3DSVisualizer {
     pub preset: VisualizerPreset,
     pub dim_alpha: f32,
@@ -632,6 +802,7 @@ pub struct Retro3DSVisualizer {
     kaleido: KaleidoscopeState,
     gw: GameAndWatchState,
     modern: ModernState,
+    creative: CreativeState,
     legacy: LegacyState,
 }
 
@@ -649,6 +820,7 @@ impl Default for Retro3DSVisualizer {
             kaleido: KaleidoscopeState::default(),
             gw: GameAndWatchState::default(),
             modern: ModernState::default(),
+            creative: CreativeState::default(),
             legacy: LegacyState::default(),
         }
     }
@@ -722,6 +894,42 @@ impl Retro3DSVisualizer {
             }
             VisualizerPreset::VfdMatrixScope => {
                 self.paint_vfd_matrix_scope(painter, rect, audio, palette);
+            }
+            VisualizerPreset::AudioLavaLamp => {
+                self.paint_lava_lamp(painter, rect, parallax, audio, palette);
+            }
+            VisualizerPreset::BouncingSlimes => {
+                self.paint_bouncing_slimes(painter, rect, dt, parallax, audio, palette);
+            }
+            VisualizerPreset::PinballMatrix => {
+                self.paint_pinball_matrix(painter, rect, dt, parallax, audio, palette);
+            }
+            VisualizerPreset::FireworksShow => {
+                self.paint_fireworks_show(painter, rect, dt, parallax, audio, palette);
+            }
+            VisualizerPreset::EqualizerCity => {
+                self.paint_eq_city(painter, rect, parallax, audio, palette);
+            }
+            VisualizerPreset::RhythmHighway => {
+                self.paint_rhythm_highway(painter, rect, dt, parallax, audio, palette);
+            }
+            VisualizerPreset::SpirographLissajous => {
+                self.paint_spirograph_lissajous(painter, rect, parallax, audio, palette);
+            }
+            VisualizerPreset::SacredGeometry => {
+                self.paint_sacred_geometry(painter, rect, parallax, audio, palette);
+            }
+            VisualizerPreset::VoronoiCells => {
+                self.paint_voronoi_cells(painter, rect, parallax, audio, palette);
+            }
+            VisualizerPreset::LiquidRipples => {
+                self.paint_liquid_ripples(painter, rect, dt, parallax, audio, palette);
+            }
+            VisualizerPreset::DNAHelix => {
+                self.paint_dna_helix(painter, rect, parallax, audio, palette);
+            }
+            VisualizerPreset::GravityBlackHole => {
+                self.paint_event_horizon(painter, rect, parallax, audio, palette);
             }
             VisualizerPreset::TestTunnel3DS => {
                 self.paint_legacy_tunnel(painter, rect, dt, parallax, audio, palette);
@@ -1017,6 +1225,555 @@ impl Retro3DSVisualizer {
             }
         }
         paint_scanlines(painter, rect, 28);
+    }
+
+    // -------------------------------------------------------------- Fun & Playful Visualizers
+
+    fn paint_lava_lamp(&self, painter: &egui::Painter, rect: Rect, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        let top = lerp_color(Color32::from_rgb(10, 6, 20), palette[0], 0.16);
+        let bot = lerp_color(Color32::from_rgb(20, 8, 28), palette[1], 0.24);
+        add_quad_gradient(painter, [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()], [top, top, bot, bot]);
+        let min_d = rect.width().min(rect.height());
+        let env = &self.envelopes;
+        for i in 0..14 {
+            let fi = i as f32;
+            let band = audio.bands[(i * 2) % 32];
+            let speed = 0.18 + (i % 4) as f32 * 0.06 + env.smooth_energy * 0.14;
+            let y_norm = 1.15 - ((self.time * speed + fi * 0.29) % 1.35);
+            let wobble = (self.time * (0.9 + fi * 0.13) + fi * 1.7).sin() * 0.08;
+            let x_norm = 0.14 + ((fi * 0.6180339) % 0.72) + wobble + parallax.0 * 0.04;
+            let cx = rect.left() + x_norm * rect.width();
+            let cy = rect.top() + y_norm * rect.height() + parallax.1 * 18.0;
+            let base_r = min_d * (0.045 + (i % 5) as f32 * 0.016 + band * 0.04 + env.kick_punch * 0.025);
+            let stretch = 1.0 + env.kick_punch * 0.35 + (self.time * 2.0 + fi).sin().abs() * 0.25;
+            let col = palette[i % 3];
+            painter.circle_filled(Pos2::new(cx, cy), base_r * 1.65, col.linear_multiply(0.12));
+            painter.circle_filled(Pos2::new(cx, cy), base_r * 1.15, col.linear_multiply(0.32));
+            let pts: Vec<Pos2> = (0..=24)
+                .map(|k| {
+                    let a = (k as f32 / 24.0) * TAU;
+                    let r_wobble = 1.0 + (a * 3.0 + self.time * 2.5 + fi).sin() * 0.09 * (0.5 + audio.mid);
+                    Pos2::new(cx + a.cos() * base_r * r_wobble, cy + a.sin() * base_r * stretch * r_wobble)
+                })
+                .collect();
+            painter.add(Shape::convex_polygon(pts, lerp_color(col, Color32::WHITE, 0.28 + band * 0.35).linear_multiply(0.82), Stroke::NONE));
+            painter.circle_filled(Pos2::new(cx - base_r * 0.28, cy - base_r * 0.32), (base_r * 0.22).max(2.0), Color32::from_white_alpha(120));
+        }
+    }
+
+    fn paint_bouncing_slimes(&mut self, painter: &egui::Painter, rect: Rect, dt: f32, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(9, 10, 20));
+        let floor_y = rect.bottom() - rect.height() * 0.16 + parallax.1 * 14.0;
+        let floor_col = lerp_color(palette[0], palette[1], 0.5);
+        add_quad_gradient(
+            painter,
+            [Pos2::new(rect.left(), floor_y), Pos2::new(rect.right(), floor_y), rect.right_bottom(), rect.left_bottom()],
+            [floor_col.linear_multiply(0.24), floor_col.linear_multiply(0.24), Color32::from_rgb(5, 6, 12), Color32::from_rgb(5, 6, 12)],
+        );
+        add_glow_segment(painter, Pos2::new(rect.left(), floor_y), Pos2::new(rect.right(), floor_y), 1.8, palette[2], self.envelopes.kick_punch);
+
+        let min_d = rect.width().min(rect.height());
+        let trigger = self.envelopes.kick_punch > 0.65 || self.envelopes.snare_flash > 0.65;
+        for (i, slime) in self.creative.slimes.iter_mut().enumerate() {
+            let band = audio.bands[(i * 4 + 2) % 32];
+            if slime.y <= 0.001 && (trigger || band > 0.68) && ((self.time * 8.0 + slime.phase).sin() > -0.1) {
+                slime.vy = 1.45 + band * 1.15 + self.envelopes.kick_punch * 0.8;
+                slime.squash = -0.35;
+            }
+            slime.vy -= 4.2 * dt;
+            slime.y += slime.vy * dt;
+            if slime.y < 0.0 {
+                if slime.vy < -0.5 {
+                    slime.squash = 0.42;
+                }
+                slime.y = 0.0;
+                slime.vy = 0.0;
+            }
+            slime.squash += (0.0 - slime.squash) * (1.0 - (-dt * 12.0).exp());
+
+            let sx = rect.left() + (slime.x + (self.time * 0.6 + slime.phase).sin() * 0.025 + parallax.0 * 0.04) * rect.width();
+            let base_r = min_d * (0.048 + band * 0.015);
+            let w_scale = 1.0 + slime.squash * 0.65;
+            let h_scale = (1.0 - slime.squash * 0.55 + (slime.vy.abs() * 0.12)).max(0.55);
+            let rx = base_r * w_scale;
+            let ry = base_r * h_scale;
+            let sy = floor_y - slime.y * rect.height() * 0.28;
+            let col = palette[slime.color_idx];
+
+            // Floor shadow
+            let shad_w = rx * (1.15 - slime.y * 0.35).clamp(0.4, 1.2);
+            painter.rect_filled(Rect::from_center_size(Pos2::new(sx, floor_y + 3.0), Vec2::new(shad_w * 2.0, 5.0)), 2.5, Color32::from_black_alpha(120));
+
+            // Dome slime polygon
+            let mut body: Vec<Pos2> = Vec::with_capacity(20);
+            for k in 0..=16 {
+                let a = std::f32::consts::PI * (k as f32 / 16.0);
+                body.push(Pos2::new(sx - a.cos() * rx, sy - a.sin() * ry * 1.45));
+            }
+            painter.circle_filled(Pos2::new(sx, sy - ry * 0.5), rx * 1.35, col.linear_multiply(0.14));
+            painter.add(Shape::convex_polygon(body, lerp_color(col, Color32::WHITE, 0.2), Stroke::new(1.5, Color32::from_white_alpha(160))));
+            // Eyes
+            let eye_y = sy - ry * 0.72;
+            for ex in [-rx * 0.32, rx * 0.32] {
+                painter.circle_filled(Pos2::new(sx + ex, eye_y), (base_r * 0.14).max(2.0), Color32::from_rgb(12, 14, 22));
+                painter.circle_filled(Pos2::new(sx + ex - 1.0, eye_y - 1.0), (base_r * 0.05).max(1.0), Color32::WHITE);
+            }
+        }
+    }
+
+    fn paint_pinball_matrix(&mut self, painter: &egui::Painter, rect: Rect, dt: f32, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 8, 18));
+        let min_d = rect.width().min(rect.height());
+        let env = &self.envelopes;
+
+        // Playfield rails
+        let rail_pad = rect.width() * 0.08;
+        let table = Rect::from_min_max(Pos2::new(rect.left() + rail_pad, rect.top() + 18.0), Pos2::new(rect.right() - rail_pad, rect.bottom() - 18.0));
+        painter.rect_stroke(table, 14.0, Stroke::new(2.5, palette[0].linear_multiply(0.45)), egui::StrokeKind::Inside);
+
+        let bumpers = [
+            (0.32_f32, 0.34_f32, 0.075_f32, 2usize, 0usize),
+            (0.68, 0.34, 0.075, 6, 1),
+            (0.50, 0.48, 0.085, 12, 2),
+            (0.28, 0.65, 0.062, 18, 1),
+            (0.72, 0.65, 0.062, 24, 0),
+        ];
+
+        for &(bx_n, by_n, br_n, band_idx, c_idx) in &bumpers {
+            let bp = Pos2::new(rect.left() + bx_n * rect.width() + parallax.0 * 18.0, rect.top() + by_n * rect.height() + parallax.1 * 18.0);
+            let mag = audio.bands[band_idx];
+            let r = min_d * br_n * (1.0 + mag * 0.35 + env.kick_punch * 0.18);
+            let col = palette[c_idx];
+            painter.circle_filled(bp, r * 1.4, col.linear_multiply(0.12 + mag * 0.18));
+            painter.circle_filled(bp, r, lerp_color(Color32::from_rgb(16, 18, 30), col, 0.42 + mag * 0.45));
+            painter.circle_stroke(bp, r, Stroke::new(2.5 + env.snare_flash * 1.5, lerp_color(col, Color32::WHITE, mag * 0.6)));
+            painter.circle_stroke(bp, r * 0.58, Stroke::new(1.5, Color32::from_white_alpha(170)));
+        }
+
+        let speed_mul = 0.7 + env.smooth_energy * 1.2 + env.kick_punch * 0.9;
+        for ball in &mut self.creative.balls {
+            ball.x += ball.vx * speed_mul * dt;
+            ball.y += ball.vy * speed_mul * dt;
+            if ball.x < 0.12 || ball.x > 0.88 {
+                ball.vx = -ball.vx;
+                ball.x = ball.x.clamp(0.12, 0.88);
+            }
+            if ball.y < 0.08 || ball.y > 0.92 {
+                ball.vy = -ball.vy;
+                ball.y = ball.y.clamp(0.08, 0.92);
+            }
+            for &(bx_n, by_n, br_n, _, c_idx) in &bumpers {
+                let dx = ball.x - bx_n;
+                let dy = ball.y - by_n;
+                let d2 = dx * dx + dy * dy;
+                let hit_r = br_n * 1.15;
+                if d2 < hit_r * hit_r && d2 > 1e-6 {
+                    let d = d2.sqrt();
+                    let (nx, ny) = (dx / d, dy / d);
+                    let dot = ball.vx * nx + ball.vy * ny;
+                    ball.vx = (ball.vx - 2.0 * dot * nx).clamp(-0.85, 0.85);
+                    ball.vy = (ball.vy - 2.0 * dot * ny).clamp(-0.85, 0.85);
+                    ball.x = bx_n + nx * (hit_r + 0.005);
+                    ball.y = by_n + ny * (hit_r + 0.005);
+                    ball.color_idx = c_idx;
+                }
+            }
+            let bp = Pos2::new(rect.left() + ball.x * rect.width(), rect.top() + ball.y * rect.height());
+            let r = (min_d * 0.018).clamp(6.0, 12.0);
+            let col = palette[ball.color_idx];
+            painter.circle_filled(bp, r * 2.1, col.linear_multiply(0.2));
+            painter.circle_filled(bp, r, lerp_color(col, Color32::WHITE, 0.65));
+        }
+    }
+
+    fn paint_fireworks_show(&mut self, painter: &egui::Painter, rect: Rect, dt: f32, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        let sky = lerp_color(Color32::from_rgb(5, 6, 14), palette[0], 0.1);
+        painter.rect_filled(rect, 0.0, sky);
+        self.creative.spawn_cd = (self.creative.spawn_cd - dt).max(0.0);
+
+        if (self.envelopes.kick_punch > 0.58 || self.envelopes.snare_flash > 0.62) && self.creative.spawn_cd <= 0.0 && self.creative.sparks.len() < 140 {
+            let seed = self.time * 13.7;
+            let cx = 0.18 + (seed.sin().abs()) * 0.64;
+            let cy = 0.18 + ((seed * 1.9).cos().abs()) * 0.44;
+            let base_col_idx = ((self.time * 5.0) as usize) % 3;
+            let count = if self.envelopes.kick_punch > 0.72 { 28 } else { 18 };
+            for k in 0..count {
+                let a = (k as f32 / count as f32) * TAU + (seed % 0.6);
+                let spd = 0.16 + ((k as f32 * 0.37).sin().abs()) * 0.24 + audio.energy * 0.12;
+                let max_l = 0.9 + ((k % 4) as f32) * 0.18;
+                self.creative.sparks.push(FireworkSpark {
+                    x: cx,
+                    y: cy,
+                    vx: a.cos() * spd,
+                    vy: a.sin() * spd,
+                    life: max_l,
+                    max_life: max_l,
+                    color_idx: (base_col_idx + k % 2) % 3,
+                });
+            }
+            self.creative.spawn_cd = 0.16;
+        }
+
+        let mut i = 0;
+        while i < self.creative.sparks.len() {
+            let s = &mut self.creative.sparks[i];
+            s.life -= dt;
+            if s.life <= 0.0 {
+                self.creative.sparks.swap_remove(i);
+                continue;
+            }
+            let prev = Pos2::new(rect.left() + s.x * rect.width() + parallax.0 * 16.0, rect.top() + s.y * rect.height() + parallax.1 * 16.0);
+            s.vy += 0.22 * dt;
+            s.vx *= 1.0 - 0.8 * dt;
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+            let cur = Pos2::new(rect.left() + s.x * rect.width() + parallax.0 * 16.0, rect.top() + s.y * rect.height() + parallax.1 * 16.0);
+            let fade = (s.life / s.max_life).clamp(0.0, 1.0);
+            let col = palette[s.color_idx].linear_multiply(fade);
+            add_glow_segment(painter, prev, cur, 1.8 * fade + 0.6, col, fade * 0.6);
+            i += 1;
+        }
+    }
+
+    fn paint_eq_city(&self, painter: &egui::Painter, rect: Rect, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        let sky_top = Color32::from_rgb(7, 9, 20);
+        let sky_bot = lerp_color(Color32::from_rgb(20, 16, 40), palette[1], 0.22);
+        add_quad_gradient(painter, [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()], [sky_top, sky_top, sky_bot, sky_bot]);
+
+        // Sweeping spotlights behind buildings
+        for s in 0..3 {
+            let fx = rect.left() + (0.2 + s as f32 * 0.3) * rect.width();
+            let sweep = (self.time * (0.7 + s as f32 * 0.25) + s as f32).sin() * rect.width() * 0.22;
+            let p_top = Pos2::new(fx + sweep, rect.top());
+            let p_bot = Pos2::new(fx, rect.bottom());
+            add_tri_gradient(
+                painter,
+                [p_bot, Pos2::new(p_top.x - 42.0, p_top.y), Pos2::new(p_top.x + 42.0, p_top.y)],
+                [palette[s % 3].linear_multiply(0.18 + self.envelopes.snare_flash * 0.14), Color32::TRANSPARENT, Color32::TRANSPARENT],
+            );
+        }
+
+        let buildings = 22usize;
+        let bw = rect.width() / buildings as f32;
+        for b in 0..buildings {
+            let bx = rect.left() + b as f32 * bw + parallax.0 * 14.0;
+            let band = audio.bands[(b * 32) / buildings];
+            let base_h = rect.height() * (0.24 + ((b as f32 * 2.13).sin().abs()) * 0.32);
+            let h = base_h + band * rect.height() * 0.26;
+            let b_rect = Rect::from_min_max(Pos2::new(bx + 2.0, rect.bottom() - h), Pos2::new(bx + bw - 2.0, rect.bottom()));
+            painter.rect_filled(b_rect, 2.0, Color32::from_rgb(10, 12, 22));
+            painter.rect_stroke(b_rect, 2.0, Stroke::new(1.0, palette[b % 3].linear_multiply(0.35)), egui::StrokeKind::Inside);
+
+            // Equalizer lit window grid
+            let rows = ((h / 14.0) as usize).clamp(2, 18);
+            let lit_rows = (rows as f32 * (0.3 + band * 0.7)).round() as usize;
+            let col = palette[(b / 2) % 3];
+            for r in 0..lit_rows {
+                for w_col in 0..2 {
+                    let wy = b_rect.bottom() - 10.0 - r as f32 * 13.0;
+                    let wx = b_rect.left() + 6.0 + w_col as f32 * (bw * 0.38);
+                    if wx + 6.0 < b_rect.right() && wy > b_rect.top() + 4.0 {
+                        let a = if r + 1 == lit_rows { 0.9 } else { 0.45 };
+                        painter.rect_filled(Rect::from_min_size(Pos2::new(wx, wy), Vec2::new((bw * 0.24).clamp(4.0, 12.0), 6.0)), 1.0, col.linear_multiply(a));
+                    }
+                }
+            }
+        }
+
+        // Neon diagonal rain streaks
+        for r in 0..32 {
+            let fr = r as f32;
+            let rx = rect.left() + ((fr * 0.6180339 + self.time * 0.08) % 1.0) * rect.width();
+            let ry = rect.top() + ((self.time * (0.9 + (r % 3) as f32 * 0.2) + fr * 0.31) % 1.0) * rect.height();
+            painter.line_segment([Pos2::new(rx, ry), Pos2::new(rx - 5.0, ry + 18.0)], Stroke::new(1.1, palette[0].linear_multiply(0.28)));
+        }
+    }
+
+    fn paint_rhythm_highway(&mut self, painter: &egui::Painter, rect: Rect, dt: f32, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 6, 14));
+        let top_y = rect.top() + rect.height() * 0.14 + parallax.1 * 12.0;
+        let bot_y = rect.bottom() - rect.height() * 0.10;
+        let hit_y = rect.bottom() - rect.height() * 0.18;
+        let top_hw = rect.width() * 0.12;
+        let bot_hw = rect.width() * 0.40;
+        let cx = rect.center().x + parallax.0 * 24.0;
+
+        // Spawn beat notes cleanly from top lanes
+        self.creative.spawn_cd = (self.creative.spawn_cd - dt).max(0.0);
+        let speed = 0.72 + self.envelopes.smooth_energy * 0.65;
+        if (self.envelopes.kick_punch > 0.6 || self.envelopes.snare_flash > 0.62) && self.creative.spawn_cd <= 0.0 && self.creative.notes.len() < 36 {
+            let mut best_lane = 0usize;
+            for l in 1..5 {
+                if audio.bands[l * 6] > audio.bands[best_lane * 6] {
+                    best_lane = l;
+                }
+            }
+            self.creative.notes.push(RhythmNote { lane: best_lane, z: 0.02, color_idx: best_lane % 3 });
+            if self.envelopes.kick_punch > 0.75 {
+                self.creative.notes.push(RhythmNote { lane: (best_lane + 2) % 5, z: 0.02, color_idx: ((best_lane + 1) % 3) });
+            }
+            self.creative.spawn_cd = 0.16;
+        }
+
+        // Highway deck trapezoid + 5 perspective lanes
+        add_quad_gradient(
+            painter,
+            [Pos2::new(cx - top_hw, top_y), Pos2::new(cx + top_hw, top_y), Pos2::new(cx + bot_hw, bot_y), Pos2::new(cx - bot_hw, bot_y)],
+            [Color32::from_rgb(16, 14, 28), Color32::from_rgb(16, 14, 28), Color32::from_rgb(26, 22, 44), Color32::from_rgb(26, 22, 44)],
+        );
+        for l in 0..=5 {
+            let u = (l as f32 / 5.0) * 2.0 - 1.0;
+            let p0 = Pos2::new(cx + u * top_hw, top_y);
+            let p1 = Pos2::new(cx + u * bot_hw, bot_y);
+            painter.line_segment([p0, p1], Stroke::new(if l == 0 || l == 5 { 2.2 } else { 1.0 }, palette[0].linear_multiply(0.45)));
+        }
+
+        let hit_t = (hit_y - top_y) / (bot_y - top_y).max(1.0);
+        let hit_hw = egui::lerp(top_hw..=bot_hw, hit_t);
+        for l in 0..5 {
+            self.creative.lane_flash[l] = (self.creative.lane_flash[l] - dt * 4.0).max(0.0);
+            let u = ((l as f32 + 0.5) / 5.0) * 2.0 - 1.0;
+            let rx = cx + u * hit_hw;
+            let col = palette[l % 3];
+            let flash = self.creative.lane_flash[l];
+            let r = (rect.width() * 0.022).clamp(9.0, 18.0) * (1.0 + flash * 0.35);
+            painter.circle_filled(Pos2::new(rx, hit_y), r, col.linear_multiply(0.18 + flash * 0.65));
+            painter.circle_stroke(Pos2::new(rx, hit_y), r, Stroke::new(2.0, lerp_color(col, Color32::WHITE, flash)));
+        }
+
+        let mut i = 0;
+        while i < self.creative.notes.len() {
+            let n = &mut self.creative.notes[i];
+            n.z += speed * dt;
+            if (n.z - hit_t).abs() < 0.035 {
+                self.creative.lane_flash[n.lane] = 1.0;
+            }
+            if n.z > 1.05 {
+                self.creative.notes.swap_remove(i);
+                continue;
+            }
+            let persp = n.z * n.z * 0.55 + n.z * 0.45;
+            let y = egui::lerp(top_y..=bot_y, persp);
+            let hw = egui::lerp(top_hw..=bot_hw, persp);
+            let u = ((n.lane as f32 + 0.5) / 5.0) * 2.0 - 1.0;
+            let x = cx + u * hw;
+            let nr = (rect.width() * 0.014 + persp * 10.0).clamp(5.0, 18.0);
+            let col = palette[n.color_idx];
+            painter.circle_filled(Pos2::new(x, y), nr * 1.4, col.linear_multiply(0.24));
+            painter.circle_filled(Pos2::new(x, y), nr, lerp_color(col, Color32::WHITE, 0.45));
+            i += 1;
+        }
+    }
+
+    // -------------------------------------------------------------- Abstract & Generative Visualizers
+
+    fn paint_spirograph_lissajous(&self, painter: &egui::Painter, rect: Rect, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 5, 13));
+        let center = rect.center() + Vec2::new(parallax.0 * 32.0, parallax.1 * 24.0);
+        let rx = rect.width() * (0.34 + self.envelopes.kick_punch * 0.05);
+        let ry = rect.height() * (0.34 + audio.mid * 0.05);
+
+        for (curve, &base_col) in palette.iter().enumerate() {
+            let fc = curve as f32;
+            let fx = 3.0 + fc;
+            let fy = 4.0 + fc * 0.5;
+            let phase = self.time * (0.45 + fc * 0.22) + fc * 1.1;
+            let pts: Vec<Pos2> = (0..=160)
+                .map(|k| {
+                    let a = (k as f32 / 160.0) * TAU;
+                    let mod_r = 1.0 + audio.bands[k % 32] * 0.16;
+                    Pos2::new(
+                        center.x + (a * fx + phase).sin() * rx * mod_r,
+                        center.y + (a * fy - phase * 0.7).cos() * ry * mod_r,
+                    )
+                })
+                .collect();
+            let col = base_col.linear_multiply(0.65 + self.envelopes.snare_flash * 0.35);
+            add_glow_line(painter, &pts, 1.4 + fc * 0.3, col, self.envelopes.snare_flash * 0.5);
+        }
+    }
+
+    fn paint_sacred_geometry(&self, painter: &egui::Painter, rect: Rect, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 6, 15));
+        let center = rect.center() + Vec2::new(parallax.0 * 28.0, parallax.1 * 28.0);
+        let max_r = rect.width().min(rect.height()) * (0.40 + self.envelopes.kick_punch * 0.04);
+
+        // Flower of Life rings + rotating sacred stars
+        let petal_count = 12usize;
+        let ring_r = max_r * (0.38 + audio.bass * 0.12);
+        for p in 0..petal_count {
+            let a = (p as f32 / petal_count as f32) * TAU + self.time * 0.22;
+            let band = audio.bands[(p * 2) % 32];
+            let pc = center + Vec2::new(a.cos(), a.sin()) * ring_r;
+            let col = palette[p % 3].linear_multiply(0.32 + band * 0.45);
+            painter.circle_stroke(pc, ring_r * (0.9 + band * 0.2), Stroke::new(1.5 + self.envelopes.snare_flash, col));
+        }
+        for layer in 0..4 {
+            let fl = layer as f32;
+            let sides = 3 + layer * 3;
+            let dir = if layer % 2 == 0 { 1.0 } else { -1.0 };
+            let r = max_r * (0.28 + fl * 0.22 + audio.bands[layer * 7] * 0.08);
+            let rot = self.time * (0.25 + fl * 0.08) * dir;
+            let mut pts: Vec<Pos2> = (0..sides)
+                .map(|s| {
+                    let a = (s as f32 / sides as f32) * TAU + rot;
+                    center + Vec2::new(a.cos(), a.sin()) * r
+                })
+                .collect();
+            if let Some(&first) = pts.first() {
+                pts.push(first);
+            }
+            add_glow_line(painter, &pts, 1.4, palette[layer % 3], self.envelopes.kick_punch * 0.5);
+        }
+        painter.circle_filled(center, max_r * 0.12 * (1.0 + self.envelopes.kick_punch * 0.5), palette[2].linear_multiply(0.45));
+    }
+
+    fn paint_voronoi_cells(&self, painter: &egui::Painter, rect: Rect, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 7, 14));
+        let sites = 18usize;
+        let pts: Vec<(Pos2, usize, f32)> = (0..sites)
+            .map(|i| {
+                let fi = i as f32;
+                let bx = 0.12 + ((fi * 0.6180339) % 0.76);
+                let by = 0.12 + ((fi * 0.3712 + 0.17) % 0.76);
+                let dx = (self.time * (0.45 + (i % 3) as f32 * 0.15) + fi).sin() * 0.06;
+                let dy = (self.time * (0.38 + (i % 4) as f32 * 0.12) + fi * 1.4).cos() * 0.06;
+                let pos = Pos2::new(rect.left() + (bx + dx + parallax.0 * 0.04) * rect.width(), rect.top() + (by + dy + parallax.1 * 0.04) * rect.height());
+                (pos, i % 3, audio.bands[(i * 32) / sites])
+            })
+            .collect();
+
+        let cell_r = rect.width().min(rect.height()) * (0.14 + self.envelopes.kick_punch * 0.03);
+        for (idx, &(site, c_idx, band)) in pts.iter().enumerate() {
+            let sides = 6 + (idx % 3);
+            let r = cell_r * (0.85 + band * 0.45);
+            let rot = self.time * 0.18 + idx as f32 * 0.5;
+            let poly: Vec<Pos2> = (0..sides)
+                .map(|s| {
+                    let a = (s as f32 / sides as f32) * TAU + rot;
+                    let nr = r * (0.85 + 0.25 * (a * 2.0 + idx as f32).sin());
+                    site + Vec2::new(a.cos(), a.sin()) * nr
+                })
+                .collect();
+            let fill = palette[c_idx].linear_multiply(0.14 + band * 0.28 + self.envelopes.kick_punch * 0.12);
+            let edge = palette[(c_idx + 1) % 3].linear_multiply(0.45 + self.envelopes.snare_flash * 0.35);
+            painter.add(Shape::convex_polygon(poly, fill, Stroke::new(1.5, edge)));
+            painter.circle_filled(site, 2.5 + band * 4.5, lerp_color(palette[c_idx], Color32::WHITE, 0.45));
+        }
+    }
+
+    fn paint_liquid_ripples(&mut self, painter: &egui::Painter, rect: Rect, dt: f32, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(5, 9, 18));
+        self.creative.spawn_cd = (self.creative.spawn_cd - dt).max(0.0);
+        if (self.envelopes.kick_punch > 0.55 || self.envelopes.snare_flash > 0.6) && self.creative.spawn_cd <= 0.0 && self.creative.ripples.len() < 26 {
+            let seed = self.time * 7.3;
+            self.creative.ripples.push(RippleRing {
+                x: 0.22 + (seed.sin().abs()) * 0.56,
+                y: 0.22 + ((seed * 1.4).cos().abs()) * 0.56,
+                radius: 0.01,
+                alpha: 1.0,
+                color_idx: ((self.time * 3.0) as usize) % 3,
+            });
+            self.creative.spawn_cd = 0.18;
+        }
+        let max_d = rect.width().max(rect.height()) * 0.65;
+        let mut i = 0;
+        while i < self.creative.ripples.len() {
+            let rp = &mut self.creative.ripples[i];
+            rp.radius += dt * (0.28 + self.envelopes.smooth_energy * 0.35);
+            rp.alpha -= dt * 0.52;
+            if rp.alpha <= 0.0 {
+                self.creative.ripples.swap_remove(i);
+                continue;
+            }
+            let c = Pos2::new(rect.left() + rp.x * rect.width() + parallax.0 * 24.0, rect.top() + rp.y * rect.height() + parallax.1 * 24.0);
+            let col = palette[rp.color_idx].linear_multiply(rp.alpha.clamp(0.0, 1.0));
+            painter.circle_stroke(c, rp.radius * max_d, Stroke::new(2.2 + self.envelopes.kick_punch * 2.0, col));
+            painter.circle_stroke(c, (rp.radius * 0.72) * max_d, Stroke::new(1.1, col.linear_multiply(0.55)));
+            i += 1;
+        }
+
+        // Standing harmonic wave across middle
+        let pts: Vec<Pos2> = (0..=64)
+            .map(|k| {
+                let u = k as f32 / 64.0;
+                let band = audio.bands[k % 32];
+                let y = rect.center().y + (u * TAU * 3.0 + self.time * 2.4).sin() * (22.0 + band * 70.0) + parallax.1 * 20.0;
+                Pos2::new(rect.left() + u * rect.width(), y)
+            })
+            .collect();
+        add_glow_line(painter, &pts, 1.8, palette[1], self.envelopes.snare_flash * 0.5);
+    }
+
+    fn paint_dna_helix(&self, painter: &egui::Painter, rect: Rect, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 7, 16));
+        let steps = 32usize;
+        let pad_x = rect.width() * 0.08;
+        let span_w = (rect.width() - pad_x * 2.0).max(80.0);
+        let cy = rect.center().y + parallax.1 * 28.0;
+        let amp = rect.height() * (0.20 + self.envelopes.kick_punch * 0.06);
+
+        let mut top_pts = Vec::with_capacity(steps);
+        let mut bot_pts = Vec::with_capacity(steps);
+        for (i, &band) in audio.bands.iter().enumerate().take(steps) {
+            let u = i as f32 / (steps - 1) as f32;
+            let x = rect.left() + pad_x + u * span_w + parallax.0 * 18.0;
+            let angle = u * TAU * 2.2 + self.time * (1.4 + self.envelopes.smooth_energy * 1.4);
+            let local_amp = amp * (0.85 + band * 0.55);
+            let y1 = cy + angle.sin() * local_amp;
+            let y2 = cy - angle.sin() * local_amp;
+            let z = angle.cos();
+            let depth = (z * 0.35 + 0.65).clamp(0.25, 1.0);
+            top_pts.push(Pos2::new(x, y1));
+            bot_pts.push(Pos2::new(x, y2));
+
+            let rung_col = palette[2].linear_multiply(depth * (0.35 + band * 0.55));
+            painter.line_segment([Pos2::new(x, y1), Pos2::new(x, y2)], Stroke::new(1.5 + band * 2.0, rung_col));
+            let node_r = 3.2 + depth * 4.0 + band * 4.0;
+            painter.circle_filled(Pos2::new(x, y1), node_r, palette[0].linear_multiply(depth));
+            painter.circle_filled(Pos2::new(x, y2), node_r, palette[1].linear_multiply(depth));
+        }
+        add_glow_line(painter, &top_pts, 1.6, palette[0], self.envelopes.snare_flash * 0.4);
+        add_glow_line(painter, &bot_pts, 1.6, palette[1], self.envelopes.snare_flash * 0.4);
+    }
+
+    fn paint_event_horizon(&self, painter: &egui::Painter, rect: Rect, parallax: (f32, f32), audio: &AudioFeatures, palette: [Color32; 3]) {
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(3, 3, 9));
+        let center = rect.center() + Vec2::new(parallax.0 * 32.0, parallax.1 * 24.0);
+        let core_r = rect.width().min(rect.height()) * (0.11 + self.envelopes.kick_punch * 0.02);
+
+        // Polar relativistic jets pulsing with kick & treble
+        let jet_len = rect.height() * (0.36 + self.envelopes.kick_punch * 0.14);
+        for dir in [-1.0_f32, 1.0_f32] {
+            add_tri_gradient(
+                painter,
+                [center + Vec2::new(-core_r * 0.35, 0.0), center + Vec2::new(core_r * 0.35, 0.0), Pos2::new(center.x, center.y + dir * jet_len)],
+                [palette[2].linear_multiply(0.45), palette[2].linear_multiply(0.45), Color32::TRANSPARENT],
+            );
+        }
+
+        // Accretion disk elliptical orbital streaks
+        let tilt = 0.28 + parallax.1 * 0.12;
+        for orbit in 0..16 {
+            let fo = orbit as f32;
+            let band = audio.bands[(orbit * 2) % 32];
+            let r = core_r * (1.25 + fo * 0.24) * (1.0 + band * 0.15);
+            let spin = self.time * (2.6 / (1.0 + fo * 0.18)) * (1.0 + self.envelopes.smooth_energy * 0.9);
+            let arc_len = 1.4 + band * 1.2;
+            let pts: Vec<Pos2> = (0..=18)
+                .map(|k| {
+                    let a = spin + fo * 0.9 + (k as f32 / 18.0) * arc_len;
+                    Pos2::new(center.x + a.cos() * r, center.y + a.sin() * r * tilt)
+                })
+                .collect();
+            let col = lerp_color(palette[orbit % 2], palette[2], band);
+            add_glow_line(painter, &pts, 1.3 + band * 1.8, col, self.envelopes.snare_flash * 0.35);
+        }
+
+        // Photon ring + event horizon void
+        painter.circle_filled(center, core_r * 1.55, palette[2].linear_multiply(0.18 + self.envelopes.kick_punch * 0.16));
+        painter.circle_filled(center, core_r, Color32::BLACK);
+        painter.circle_stroke(center, core_r * 1.04, Stroke::new(2.5 + self.envelopes.kick_punch * 2.0, lerp_color(palette[1], Color32::WHITE, 0.5)));
     }
 
     // -------------------------------------------------------------- 1. StarFox3DS (Corneria + 3DS Wing Corridor)

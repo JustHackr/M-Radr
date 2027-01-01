@@ -794,38 +794,62 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
 
 pub(super) fn visualizer_menu_body(app: &mut App, ui: &mut Ui) {
     use super::visualizer_3ds::{PaletteMode, VisualizerPreset};
-    widgets::menu_body(ui, 300.0);
-    ui.label(egui::RichText::new("3DS & Retro").font(theme::semibold(12.5)).color(theme::text_dim()));
-    ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for preset in VisualizerPreset::MAIN {
-            if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
-                app.vis_3ds.preset = preset;
+    widgets::menu_body(ui, 320.0);
+    egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
+        ui.label(egui::RichText::new("3DS & Retro").font(theme::semibold(12.5)).color(theme::text_dim()));
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for preset in VisualizerPreset::MAIN {
+                if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
+                    app.vis_3ds.preset = preset;
+                }
             }
-        }
-    });
-    ui.add_space(8.0);
-    ui.label(egui::RichText::new("Studio & Classic").font(theme::semibold(12.5)).color(theme::text_dim()));
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for preset in VisualizerPreset::MODERN {
-            if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
-                app.vis_3ds.preset = preset;
+        });
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Fun & Playful").font(theme::semibold(12.5)).color(theme::text_dim()));
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for preset in VisualizerPreset::FUN {
+                if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
+                    app.vis_3ds.preset = preset;
+                }
             }
-        }
-    });
-    ui.add_space(8.0);
-    ui.label(egui::RichText::new("Previous (Test)").font(theme::semibold(11.5)).color(theme::text_faint()));
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for preset in VisualizerPreset::LEGACY_TESTS {
-            if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
-                app.vis_3ds.preset = preset;
+        });
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Abstract & Generative").font(theme::semibold(12.5)).color(theme::text_dim()));
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for preset in VisualizerPreset::ABSTRACT {
+                if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
+                    app.vis_3ds.preset = preset;
+                }
             }
-        }
+        });
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Studio & Classic").font(theme::semibold(12.5)).color(theme::text_dim()));
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for preset in VisualizerPreset::MODERN {
+                if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
+                    app.vis_3ds.preset = preset;
+                }
+            }
+        });
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Previous (Test)").font(theme::semibold(11.5)).color(theme::text_faint()));
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for preset in VisualizerPreset::LEGACY_TESTS {
+                if widgets::pill(ui, preset.label(), None, app.vis_3ds.preset == preset).clicked() {
+                    app.vis_3ds.preset = preset;
+                }
+            }
+        });
     });
     ui.add_space(10.0);
     menu_divider(ui);
