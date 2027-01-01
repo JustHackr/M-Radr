@@ -6,7 +6,9 @@
 # hub: src/i18n.rs
 # hub: src/innertube.rs
 # hub: src/locale.rs
+# hub: src/lib.rs
 # hub: src/main.rs
+# hub: src/platform.rs
 # hub: src/model.rs
 # hub: src/proxy.rs
 # hub: src/ui/actions.rs
@@ -29,6 +31,7 @@
       - any-glob-to-any-file:
           - "src/{airplay,audio,dash,hls,media}.rs"
           - "src/{airplay,audio,hls,media}/**"
+          - src/mobile/media.rs
           - src/h264/**
           - src/sing/**
           - "src/{awake,chromecast,destination,h264,heatmap,hook,jsc,lookups,m4a,mix,node,opus,quality,sources,sponsorblock,stream,tv,video,waveform,webmusic,ytdlp}.rs"
@@ -40,8 +43,9 @@
 "area: interface":
   - changed-files:
       - any-glob-to-any-file:
-          - "src/{appicon,art,backdrop,bidi,canvas,covers,dock_icon,fullscreen,hotkeys,images,macos,occluded,preset,raster,renderer,rtss,shader,theme,themes_site,tray,trim}.rs"
-          - "src/ui/{arrive,autoscroll,bar_swipe,colorpick,comments,cover_fade,dev,edge_fade,hotkeys,mini,mix_editor,nowplaying,np_controls,pace,palette,pointer_hide,row_drag,settings_file,shelves,shell,skin,theme_store,theme_updates,titlebar,vector,visualizer_3ds,wheel}.rs"
+          - "src/{appicon,art,backdrop,bidi,canvas,covers,dialog,dock_icon,fullscreen,hotkeys,images,macos,occluded,preset,raster,renderer,rtss,shader,theme,themes_site,tray,trim}.rs"
+          - "src/mobile/{hotkeys,tray}.rs"
+          - "src/ui/{arrive,autoscroll,bar_swipe,colorpick,comments,cover_fade,dev,edge_fade,hotkeys,mini,mix_editor,nowplaying,np_controls,pace,palette,phone,pointer_hide,row_drag,settings_file,shelves,shell,skin,theme_store,theme_updates,titlebar,vector,visualizer_3ds,wheel}.rs"
           - src/ui/mini/**
           - assets/skins/**
           - assets/themes/**
@@ -58,6 +62,7 @@
   - changed-files:
       - any-glob-to-any-file:
           - "src/{japanese,lyrics,lyrics_cache,translate,turnstile}.rs"
+          - src/mobile/turnstile.rs
           - src/testdata/unison-hey-boyyy.json
           - "src/ui/{karaoke,lyric_prefs,lyrics_ask}.rs"
 
@@ -65,6 +70,7 @@
   - changed-files:
       - any-glob-to-any-file:
           - "src/{aerilink,deeplink,discord,elsewhere,jam,lastfm,link,listenbrainz,login,notify,open,remote,vault}.rs"
+          - src/mobile/login.rs
           - src/aerilink/**
           - src/scrobble_*.rs
           - src/recognize/**
@@ -74,7 +80,7 @@
 "area: packaging":
   - changed-files:
       - any-glob-to-any-file:
-          - "src/{autostart,update}.rs"
+          - "src/{autostart,desktop,mobile,update}.rs"
           - src/ui/notes.rs
           - "{installer/**,linux/**,macos/**,android/**,ios/**,scripts/**,flake.nix,.github/workflows/release.yml,.github/workflows/mobile.yml}"
 
