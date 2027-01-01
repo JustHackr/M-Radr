@@ -1,0 +1,86 @@
+name: Mobile
+
+# Builds a sideloadable Android APK and an unsigned iOS IPA.
+# The IPA is produced on a macOS runner with the iOS SDK; this Linux job cannot
+# link Apple frameworks.
+on:
+  pull_request:
+    paths-ignore: [README.md, docs/readme/**]
+  push:
+    branches: [main]
+    paths-ignore: [README.md, docs/readme/**]
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          # The action's default still asks sdkmanager for the removed `tools` package.
+          packages: platform-tools
+
+      - name: Install NDK
+        run: sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build APK
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
+        run: bash scripts/build-android.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M-Radr-android-apk
+          path: out/M-Radr.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS unsigned IPA
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+
+      - name: Build unsigned IPA
+        run: bash scripts/build-ios.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M-Radr-ios-unsigned-ipa
+          path: out/M-Radr-unsigned.ipa
+          if-no-files-found: error

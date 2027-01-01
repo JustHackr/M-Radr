@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 
 use crossbeam_channel::{Receiver, unbounded};
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+pub use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use serde::{Deserialize, Serialize};
 

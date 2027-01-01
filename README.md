@@ -245,6 +245,29 @@ Output bundle: `out/ytm-rs.app`.
 
 </details>
 
+<details>
+<summary><b>Android and iOS</b></summary>
+
+The phone builds share the desktop library. Android produces a sideloadable APK; iOS produces an unsigned IPA (sideload tools re-sign it). Desktop sign-in webviews, the tray, and OS media keys are not on phones yet; signed-out playback and the library UI are.
+
+**Android** (NDK 27, SDK 35, JDK 17):
+
+```sh
+bash scripts/build-android.sh
+```
+
+Output: `out/M-Radr.apk`.
+
+**iOS** (macOS, Xcode):
+
+```sh
+bash scripts/build-ios.sh
+```
+
+Output: `out/M-Radr-unsigned.ipa`. GitHub Actions builds both artifacts on pushes, pull requests, and `workflow_dispatch`.
+
+</details>
+
 Optional build-time Last.fm API keys can be passed via `YTM_LASTFM_API_KEY` and `YTM_LASTFM_API_SECRET`.
 
 ### Listen together relay

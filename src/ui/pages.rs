@@ -4582,7 +4582,7 @@ fn settings_storage(app: &mut App, ui: &mut Ui) {
                 let export = app.listening.exporter();
                 std::thread::spawn(move || {
                     let path = super::picking(|| {
-                        rfd::FileDialog::new().set_title(tr!("settings-export-history")).add_filter("JSON Lines", &["jsonl"]).set_file_name("listening history.jsonl").save_file()
+                        crate::dialog::FileDialog::new().set_title(tr!("settings-export-history")).add_filter("JSON Lines", &["jsonl"]).set_file_name("listening history.jsonl").save_file()
                     });
                     if let Some(path) = path {
                         export(path);
@@ -5564,18 +5564,20 @@ fn settings_advanced(app: &mut App, ui: &mut Ui) {
             });
             divider(ui);
         }
-        let api = crate::renderer::api_name();
-        let title = tr!("settings-draw-with", api = api);
-        let desc = tr!("extra-renderer-desc", api = api);
-        setting_row(ui, &title, Some(&desc), |ui| {
-            if toggle(ui, &mut app.wgpu_renderer, &title).changed() {
-                use crate::renderer::Renderer;
-                let r = if app.wgpu_renderer { Renderer::Wgpu } else { Renderer::OpenGl };
-                if let Err(e) = crate::renderer::save(app.backend.data_dir(), r) {
-                    log::warn!("renderer: couldn't save the setting: {e}");
+        if !cfg!(target_os = "ios") {
+            let api = crate::renderer::api_name();
+            let title = tr!("settings-draw-with", api = api);
+            let desc = tr!("extra-renderer-desc", api = api);
+            setting_row(ui, &title, Some(&desc), |ui| {
+                if toggle(ui, &mut app.wgpu_renderer, &title).changed() {
+                    use crate::renderer::Renderer;
+                    let r = if app.wgpu_renderer { Renderer::Wgpu } else { Renderer::OpenGl };
+                    if let Err(e) = crate::renderer::save(app.backend.data_dir(), r) {
+                        log::warn!("renderer: couldn't save the setting: {e}");
+                    }
                 }
-            }
-        });
+            });
+        }
         if cfg!(windows) {
             divider(ui);
             let title = tr!("settings-disable-rtss");
@@ -7843,7 +7845,7 @@ pub(super) fn theme_customizer_body(app: &mut App, ui: &mut Ui) {
             let ctx = ui.ctx().clone();
             std::thread::spawn(move || {
                 let picked = super::picking(|| {
-                    rfd::FileDialog::new()
+                    crate::dialog::FileDialog::new()
                         .set_title("Choose custom UI wallpaper")
                         .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
                         .pick_file()

@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use souvlaki::MediaControlEvent;
+use crate::media::MediaControlEvent;
 
 use crate::aerilink::{Cmd, There};
 use crate::jam::is_video_id;

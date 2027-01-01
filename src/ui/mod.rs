@@ -76,6 +76,7 @@ mod song_sound;
 mod undo;
 mod vector;
 mod wheel;
+pub(crate) mod phone;
 mod widgets;
 
 use std::collections::{HashMap, HashSet};
@@ -85,7 +86,7 @@ use std::time::Duration;
 
 use crossbeam_channel::Receiver;
 use egui::{Color32, Ui};
-use souvlaki::MediaControlEvent;
+use crate::media::MediaControlEvent;
 
 use crate::audio::{AudioEvent, AudioHandle};
 use crate::backend::{ArtistPage, Backend, Explore, Library, Req, Resp, SearchResults};
@@ -1688,7 +1689,7 @@ impl App {
         let app_icon = crate::appicon::load(backend.data_dir());
         let offline_playlist_scope = backend.playlist_cache_scope();
         let offline_playlists = offline_playlists::Snapshots::load(backend.data_dir(), offline_playlist_scope.as_ref());
-        let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
+        let wgpu_renderer = cfg!(target_os = "ios") || crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
         let disable_rtss = crate::rtss::load(backend.data_dir());
         let titlebar_saved = titlebar::Choice::load(backend.data_dir());
         let pill_saved = mini::pill_saved(backend.data_dir());
@@ -3417,6 +3418,7 @@ impl eframe::App for App {
         if self.window_hidden {
             if self.trim == Trim::Paint {
                 // This frame is painted for it: the textures go now, not when the window's back.
+                #[cfg(not(target_os = "ios"))]
                 if let Some(gl) = frame.gl() {
                     crate::shader::shrink_glass(gl);
                 }
@@ -3426,6 +3428,10 @@ impl eframe::App for App {
             return;
         }
         self.sync_spectrum();
+        let phone = phone::active(&ctx);
+        if phone {
+            phone::apply_touch(&ctx);
+        }
         let screen = ctx.content_rect();
 
         self.sync_look();
@@ -3567,7 +3573,13 @@ impl eframe::App for App {
                 d.insert_temp(egui::Id::unique("kept-downloaded"), Arc::clone(&self.kept_downloaded_snapshot));
             });
         }
-        if !self.fullscreen && !covered {
+        if phone {
+            let (_, _, top, _) = phone::insets(&ctx);
+            if top > 0.0 {
+                egui::Panel::top("phone-safe").exact_size(top).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |_| {});
+            }
+        }
+        if !self.fullscreen && !covered && !phone {
             // The top of the window, down to the search box's row: what's on it comes after.
             titlebar::drag_area_over_search(ui, egui::Rect::from_min_size(screen.min, egui::vec2(screen.width(), titlebar::HEIGHT)), "main");
         }
@@ -3593,6 +3605,15 @@ impl eframe::App for App {
         let beside_bar = app_style.sidebar_full_height && look.chrome.player_bar == crate::preset::PlayerBar::Floating && !self.fullscreen && !covered;
         // What of the sidebar is below the Settings sheet's region.
         let mut side_foot = None;
+        if phone && !self.fullscreen && !covered {
+            let (_, _, _, bottom) = phone::insets(&ctx);
+            egui::Panel::bottom("phone-nav")
+                .resizable(false)
+                .exact_size(phone::NAV_H + bottom)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(theme::panel(0.92)).inner_margin(egui::Margin { left: 0, right: 0, top: 0, bottom: bottom as i8 }))
+                .show(ui, |ui| phone::nav(self, ui));
+        }
         if !self.fullscreen && !beside_bar {
             let pages = theme::set_mode(&ctx, bar_light);
             let floating = look.chrome.player_bar == crate::preset::PlayerBar::Floating;
@@ -3678,15 +3699,18 @@ impl eframe::App for App {
                         .inner_margin(egui::Margin::symmetric(12, 14)),
                 }
             };
-            // As wide as it's drawn: the rail's width once collapsed.
-            let full_side = shell::sidebar_w(self, &ctx);
-            let collapse = shell::sidebar_collapse(self, &ctx);
-            let side_w = full_side - (full_side - shell::rail_w(self)) * collapse;
+            // As wide as it's drawn: the rail's width once collapsed. Phones use the bottom tabs.
+            let full_side = if phone { 0.0 } else { shell::sidebar_w(self, &ctx) };
+            let collapse = if phone { 1.0 } else { shell::sidebar_collapse(self, &ctx) };
+            let side_w = if phone { 0.0 } else { full_side - (full_side - shell::rail_w(self)) * collapse };
             let side = egui::Panel::left("nav").resizable(false)
                 .exact_size(side_w)
-                .frame(side_frame)
+                .frame(if phone { egui::Frame::NONE } else { side_frame })
                 .show_separator_line(false)
                 .show(ui, |ui| {
+                    if phone {
+                        return;
+                    }
                     if let (Some([a, px]), Some(bg)) = (app_style.nav_item.cover_tint.filter(|_| !light && !self.flat_bg), self.bg.as_ref()) {
                         // The cover's blur showing through the top of the sidebar, fading out.
                         let r = ui.max_rect().expand2(egui::vec2(14.0, 0.0));
@@ -3698,7 +3722,7 @@ impl eframe::App for App {
                     shell::sidebar(self, ui)
                 });
             // Once it's all the way open, and Now Playing isn't over it: its edge drags.
-            if collapse < 0.01 && !shell::is_rail(self) && (np == 0.0 || shell::sidebar_resizing(&ctx)) {
+            if !phone && collapse < 0.01 && !shell::is_rail(self) && (np == 0.0 || shell::sidebar_resizing(&ctx)) {
                 shell::sidebar_resize_handle(self, &ctx, side.response.rect - side_frame.outer_margin);
             } else {
                 shell::sidebar_resize_settle(self, &ctx);
@@ -3827,7 +3851,7 @@ impl eframe::App for App {
                     (shell::top_bar(self, &mut row), None)
                 });
             #[cfg(target_os = "macos")]
-            {
+            if !phone {
                 let open_right = side.response.rect.left() + full_side - f32::from(side_frame.outer_margin.right);
                 let r = titlebar::sidebar_button_rect(&ctx, open_right, _content.inner.0, collapse);
                 shell::macos_sidebar_button(self, ui, r);
@@ -4039,6 +4063,7 @@ impl eframe::App for App {
         self.last_saved = std::time::Instant::now();
     }
 
+    #[cfg(not(target_os = "ios"))]
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         self.settle_now();
         self.listening.quit();
@@ -4049,6 +4074,22 @@ impl eframe::App for App {
         }
         // A downloaded update installs as the app closes (and relaunches it when the
         // user asked to restart).
+        let update_ready = self.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
+        if let Some(u) = &self.updater
+            && (self.restart_for_update || self.auto_update || (self.restart_app && update_ready))
+        {
+            u.install(self.restart_for_update || self.restart_app);
+        }
+        if self.restart_app && !update_ready {
+            relaunch();
+        }
+    }
+
+    #[cfg(target_os = "ios")]
+    fn on_exit(&mut self) {
+        self.settle_now();
+        self.listening.quit();
+        self.phones.quit(self.backend.data_dir());
         let update_ready = self.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
         if let Some(u) = &self.updater
             && (self.restart_for_update || self.auto_update || (self.restart_app && update_ready))
