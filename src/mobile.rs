@@ -13,14 +13,22 @@ pub fn run(
     crate::proxy::init(&crate::data_dir());
     std::thread::spawn(|| drop(crate::sources::load(&crate::data_dir())));
     crate::preset::load_installed(&crate::preset::themes_dir(&crate::data_dir()));
+    let renderer = crate::renderer::init(&crate::data_dir());
 
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title("M-Radr").with_fullscreen(true),
-        renderer: eframe::Renderer::Glow,
+        renderer: match renderer {
+            #[cfg(not(target_os = "ios"))]
+            crate::renderer::Renderer::OpenGl => eframe::Renderer::Glow,
+            crate::renderer::Renderer::Wgpu => eframe::Renderer::Wgpu,
+            #[cfg(target_os = "ios")]
+            crate::renderer::Renderer::OpenGl => eframe::Renderer::Wgpu,
+        },
         multisampling: 0,
         depth_buffer: 0,
         stencil_buffer: 0,
         persistence_path: Some(crate::data_dir().join("app.ron")),
+        wgpu_options: crate::renderer::wgpu_options(),
         ..Default::default()
     };
     #[cfg(target_os = "android")]
@@ -71,14 +79,18 @@ pub fn run(
             let media = Some(crate::media::Media::new(None, media_tx, crate::media::Direct::new(audio.clone()), wake));
 
             let shader = std::env::var_os("YTM_NO_SHADER").is_none();
+            #[cfg(not(target_os = "ios"))]
             if let Some(gl) = &cc.gl {
                 crate::shader::install_glass(gl);
             }
+            #[cfg(not(target_os = "ios"))]
             let bg = match (&cc.gl, &cc.wgpu_render_state) {
                 (Some(gl), _) if shader => crate::shader::Background::new(gl).map_err(|e| log::warn!("background shader unavailable: {e:#}")).ok(),
                 (_, Some(rs)) if shader => Some(crate::shader::Background::new_wgpu(rs)),
                 _ => None,
             };
+            #[cfg(target_os = "ios")]
+            let bg = cc.wgpu_render_state.as_ref().filter(|_| shader).map(crate::shader::Background::new_wgpu);
 
             Ok(Box::new(crate::ui::App::new(
                 backend,

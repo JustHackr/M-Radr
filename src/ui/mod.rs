@@ -1689,7 +1689,7 @@ impl App {
         let app_icon = crate::appicon::load(backend.data_dir());
         let offline_playlist_scope = backend.playlist_cache_scope();
         let offline_playlists = offline_playlists::Snapshots::load(backend.data_dir(), offline_playlist_scope.as_ref());
-        let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
+        let wgpu_renderer = cfg!(target_os = "ios") || crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
         let disable_rtss = crate::rtss::load(backend.data_dir());
         let titlebar_saved = titlebar::Choice::load(backend.data_dir());
         let pill_saved = mini::pill_saved(backend.data_dir());
@@ -3418,6 +3418,7 @@ impl eframe::App for App {
         if self.window_hidden {
             if self.trim == Trim::Paint {
                 // This frame is painted for it: the textures go now, not when the window's back.
+                #[cfg(not(target_os = "ios"))]
                 if let Some(gl) = frame.gl() {
                     crate::shader::shrink_glass(gl);
                 }
@@ -4062,6 +4063,7 @@ impl eframe::App for App {
         self.last_saved = std::time::Instant::now();
     }
 
+    #[cfg(not(target_os = "ios"))]
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         self.settle_now();
         self.listening.quit();
@@ -4072,6 +4074,22 @@ impl eframe::App for App {
         }
         // A downloaded update installs as the app closes (and relaunches it when the
         // user asked to restart).
+        let update_ready = self.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
+        if let Some(u) = &self.updater
+            && (self.restart_for_update || self.auto_update || (self.restart_app && update_ready))
+        {
+            u.install(self.restart_for_update || self.restart_app);
+        }
+        if self.restart_app && !update_ready {
+            relaunch();
+        }
+    }
+
+    #[cfg(target_os = "ios")]
+    fn on_exit(&mut self) {
+        self.settle_now();
+        self.listening.quit();
+        self.phones.quit(self.backend.data_dir());
         let update_ready = self.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
         if let Some(u) = &self.updater
             && (self.restart_for_update || self.auto_update || (self.restart_app && update_ready))

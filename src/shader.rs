@@ -10,6 +10,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+#[cfg(not(target_os = "ios"))]
 use eframe::glow::{self, HasContext};
 
 use crate::art::{Art, SIZE};
@@ -289,6 +290,7 @@ pub struct Params {
     pub alpha: f32,
 }
 
+#[cfg(not(target_os = "ios"))]
 struct Gl {
     program: glow::Program,
     vao: glow::VertexArray,
@@ -332,6 +334,7 @@ const UNIFORM_BYTES: usize = 56;
 
 #[derive(Clone)]
 pub struct Background {
+    #[cfg(not(target_os = "ios"))]
     gl: Arc<Mutex<Option<Gl>>>,
     /// The previous art and the new one, both uploaded at the next paint.
     pending: Arc<Mutex<Option<(Art, Art)>>>,
@@ -444,9 +447,17 @@ impl Background {
             upload_wgpu(&rs.queue, t, &idle);
         }
         rs.renderer.write().callback_resources.insert(Wgpu { pipeline, indices, tex, draws, next: 0, cur: 0 });
-        Self { gl: Default::default(), pending: Default::default(), shown: Default::default(), live: Default::default(), wgpu: true }
+        Self {
+            #[cfg(not(target_os = "ios"))]
+            gl: Default::default(),
+            pending: Default::default(),
+            shown: Default::default(),
+            live: Default::default(),
+            wgpu: true,
+        }
     }
 
+    #[cfg(not(target_os = "ios"))]
     pub fn new(gl: &glow::Context) -> anyhow::Result<Self> {
         let version = eframe::egui_glow::ShaderVersion::get(gl);
         let header = format!(
@@ -563,6 +574,12 @@ impl Background {
             painter.add(eframe::egui_wgpu::Callback::new_paint_callback(rect, WgpuPaint { pending: self.pending.clone(), live: self.live.clone(), rect, p, draw: Default::default() }));
             return;
         }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = (painter, rect, p);
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
         let (gl_state, pending, live) = (self.gl.clone(), self.pending.clone(), self.live.clone());
         let cb = eframe::egui_glow::CallbackFn::new(move |info, painter| {
             let gl = painter.gl();
@@ -605,8 +622,10 @@ impl Background {
             }
         });
         painter.add(egui::PaintCallback { rect, callback: Arc::new(cb) });
+        }
     }
 
+    #[cfg(not(target_os = "ios"))]
     pub fn destroy(&self, gl: &glow::Context) {
         if let Some(s) = self.gl.lock().unwrap().take() {
             unsafe {
@@ -731,6 +750,7 @@ fn upload_wgpu(queue: &wgpu::Queue, tex: &wgpu::Texture, art: &Art) {
 /// Into the texture's existing storage. Making it anew for each cover (and each frame of
 /// a music video's picture) has drivers keep the old storage while frames still in flight
 /// use it, which NVIDIA's on Linux may not give back (#107).
+#[cfg(not(target_os = "ios"))]
 unsafe fn upload(gl: &glow::Context, tex: glow::Texture, art: &Art) {
     unsafe {
         gl.bind_texture(glow::TEXTURE_2D, Some(tex));
@@ -859,6 +879,7 @@ struct Edges {
 
 const LEVELS: usize = 6;
 
+#[cfg(not(target_os = "ios"))]
 struct GlassProgram {
     program: glow::Program,
     tex: Option<glow::UniformLocation>,
@@ -867,6 +888,7 @@ struct GlassProgram {
     step: Option<glow::UniformLocation>,
 }
 
+#[cfg(not(target_os = "ios"))]
 struct GlassGl {
     down: GlassProgram,
     up: GlassProgram,
@@ -880,6 +902,7 @@ struct GlassGl {
     size: [i32; 2],
 }
 
+#[cfg(not(target_os = "ios"))]
 static GLASS: OnceLock<Mutex<Option<GlassGl>>> = OnceLock::new();
 static GLASS_ON: AtomicBool = AtomicBool::new(true);
 
@@ -891,10 +914,18 @@ pub fn set_glass_on(on: bool) {
 /// Whether panels are really frosted now. If not, they stay opaque enough to read over
 /// what's behind them.
 pub fn glass_ready() -> bool {
-    GLASS_ON.load(Ordering::Relaxed) && GLASS.get().is_some_and(|g| g.lock().unwrap().is_some())
+    #[cfg(target_os = "ios")]
+    {
+        false
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        GLASS_ON.load(Ordering::Relaxed) && GLASS.get().is_some_and(|g| g.lock().unwrap().is_some())
+    }
 }
 
 /// Make the programs. Failing only leaves panels with their plain tint.
+#[cfg(not(target_os = "ios"))]
 pub fn install_glass(gl: &glow::Context) {
     if std::env::var_os("YTM_NO_GLASS").is_some() {
         return;
@@ -907,6 +938,7 @@ pub fn install_glass(gl: &glow::Context) {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub fn destroy_glass(gl: &glow::Context) {
     if let Some(g) = GLASS.get().and_then(|g| g.lock().unwrap().take()) {
         unsafe {
@@ -924,6 +956,7 @@ pub fn destroy_glass(gl: &glow::Context) {
 
 /// The window hidden for a while: the blur's textures shrink to a pixel. The next frosted
 /// frame makes them again at the window's size.
+#[cfg(not(target_os = "ios"))]
 pub fn shrink_glass(gl: &glow::Context) {
     let Some(glass) = GLASS.get() else { return };
     let mut guard = glass.lock().unwrap();
@@ -938,6 +971,7 @@ pub fn shrink_glass(gl: &glow::Context) {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 fn make_glass(gl: &glow::Context) -> anyhow::Result<GlassGl> {
     let version = eframe::egui_glow::ShaderVersion::get(gl);
     anyhow::ensure!(version.is_new_shader_interface(), "needs a newer OpenGL");
@@ -1006,6 +1040,11 @@ fn frost_with(painter: &egui::Painter, rect: egui::Rect, f: Frost, bright: f32, 
     if f.opacity <= 0.0 || f.look[0] <= 0.0 || !glass_ready() {
         return;
     }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (painter, rect, f, bright, edges);
+    }
+    #[cfg(not(target_os = "ios"))]
     let cb = eframe::egui_glow::CallbackFn::new(move |info, painter| {
         let gl = painter.gl();
         let Some(lock) = GLASS.get() else { return };
@@ -1013,6 +1052,7 @@ fn frost_with(painter: &egui::Painter, rect: egui::Rect, f: Frost, bright: f32, 
         let Some(g) = guard.as_mut() else { return };
         unsafe { draw_frost(gl, g, &info, f, bright, edges) };
     });
+    #[cfg(not(target_os = "ios"))]
     painter.add(egui::PaintCallback { rect, callback: Arc::new(cb) });
 }
 
@@ -1066,6 +1106,7 @@ fn crop_px(show: [i32; 4], full: [i32; 4], pad: i32, snap: i32, [sw, sh]: [i32; 
     (x1 > x0 && y1 > y0).then_some([x0, y0, x1, y1])
 }
 
+#[cfg(not(target_os = "ios"))]
 unsafe fn draw_frost(gl: &glow::Context, g: &mut GlassGl, info: &egui::PaintCallbackInfo, f: Frost, bright: f32, edges: Edges) {
     unsafe {
         let [sw, sh] = info.screen_size_px.map(|v| v as i32);

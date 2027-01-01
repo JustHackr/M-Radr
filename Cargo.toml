@@ -20,7 +20,7 @@ base64 = "0.22.1"
 bytes = "1.12.1"
 crossbeam-channel = "0.5.17"
 directories = "6.0.0"
-eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "persistence"] }
+eframe = { version = "0.37", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "persistence"] }
 egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
 egui_extras = { version = "0.37.0", default-features = false, features = ["image"] }
@@ -149,7 +149,7 @@ native-tls = "0.2"
 reqwest = { version = "0.12", default-features = false, features = ["default-tls"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["native-tls"] }
 wgpu = { version = "30.0.1", default-features = false, features = ["vulkan", "metal"] }
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "wayland", "x11"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "accesskit", "wayland", "x11"] }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
@@ -163,7 +163,7 @@ version = "0.10"
 features = ["vendored"]
 
 [target.'cfg(target_os = "android")'.dependencies]
-eframe = { version = "0.37", default-features = false, features = ["android-native-activity"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "android-native-activity"] }
 wgpu = { version = "30.0.1", default-features = false, features = ["vulkan"] }
 android_logger = "0.15"
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
