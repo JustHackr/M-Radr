@@ -10,7 +10,7 @@ use std::f32::consts::TAU;
 
 use egui::{self, Color32, Pos2, Rect, Shape, Stroke, Vec2};
 
-pub use crate::audio::tap::AudioFeatures;
+pub use crate::audio::tap::{finite01, AudioFeatures};
 
 /// Neon cyan / magenta / gold fallback and explicit Retro Neon palette.
 pub const NEON_PALETTE: [Color32; 3] = [
@@ -296,24 +296,28 @@ pub struct AudioEnvelopes {
 
 impl AudioEnvelopes {
     pub fn update(&mut self, audio: &AudioFeatures, dt: f32) {
-        let dt = dt.clamp(1.0 / 240.0, 0.05);
+        let dt = if dt.is_finite() { dt.clamp(1.0 / 240.0, 0.05) } else { 1.0 / 60.0 };
         self.kick_cooldown = (self.kick_cooldown - dt).max(0.0);
         self.snare_cooldown = (self.snare_cooldown - dt).max(0.0);
+        let bass = finite01(audio.bass);
+        let mid = finite01(audio.mid);
+        let treble = finite01(audio.treble);
+        let energy = finite01(audio.energy);
 
         let base_k = 1.0 - (-dt * 2.4).exp();
-        self.bass_base += (audio.bass - self.bass_base) * base_k;
+        self.bass_base += (bass - self.bass_base) * base_k;
 
-        let hi = (audio.mid * 0.55 + audio.treble * 0.65).clamp(0.0, 1.0);
+        let hi = (mid * 0.55 + treble * 0.65).clamp(0.0, 1.0);
         self.mid_treble_base += (hi - self.mid_treble_base) * base_k;
 
         let kick_decay = (-dt * 8.5).exp();
         self.kick_punch *= kick_decay;
-        if self.kick_cooldown <= 0.0 && audio.bass > (self.bass_base * 1.18 + 0.05) {
-            let amp = ((audio.bass - self.bass_base * 0.72) * 1.75).clamp(0.55, 1.0);
+        if self.kick_cooldown <= 0.0 && bass > (self.bass_base * 1.18 + 0.05) {
+            let amp = ((bass - self.bass_base * 0.72) * 1.75).clamp(0.55, 1.0);
             self.kick_punch = self.kick_punch.max(amp);
             self.kick_cooldown = 0.11;
         } else {
-            self.kick_punch = self.kick_punch.max((audio.bass - 0.12).max(0.0) * 0.85).clamp(0.0, 1.0);
+            self.kick_punch = self.kick_punch.max((bass - 0.12).max(0.0) * 0.85).clamp(0.0, 1.0);
         }
 
         let snare_decay = (-dt * 11.5).exp();
@@ -323,16 +327,96 @@ impl AudioEnvelopes {
             self.snare_flash = self.snare_flash.max(amp);
             self.snare_cooldown = 0.09;
         } else {
-            self.snare_flash = self.snare_flash.max((audio.treble - 0.18).max(0.0) * 0.8).clamp(0.0, 1.0);
+            self.snare_flash = self.snare_flash.max((treble - 0.18).max(0.0) * 0.8).clamp(0.0, 1.0);
         }
 
-        let e_k = if audio.energy > self.smooth_energy {
+        let e_k = if energy > self.smooth_energy {
             1.0 - (-dt * 15.0).exp()
         } else {
             1.0 - (-dt * 5.0).exp()
         };
-        self.smooth_energy = (self.smooth_energy + (audio.energy - self.smooth_energy) * e_k).clamp(0.0, 1.0);
+        self.smooth_energy = (self.smooth_energy + (energy - self.smooth_energy) * e_k).clamp(0.0, 1.0);
+        self.kick_punch = finite01(self.kick_punch);
+        self.snare_flash = finite01(self.snare_flash);
+        self.smooth_energy = finite01(self.smooth_energy);
     }
+}
+
+/// Peak-hold caps: they jump up with the bar and fall with gravity.
+#[derive(Clone, Debug)]
+pub struct PeakHold<const N: usize> {
+    pub caps: [f32; N],
+    vel: [f32; N],
+}
+
+impl<const N: usize> Default for PeakHold<N> {
+    fn default() -> Self {
+        Self { caps: [0.0; N], vel: [0.0; N] }
+    }
+}
+
+impl<const N: usize> PeakHold<N> {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn follow(&mut self, i: usize, target: f32, dt: f32) -> f32 {
+        if i >= N {
+            return 0.0;
+        }
+        let target = finite01(target);
+        let dt = if dt.is_finite() { dt.clamp(1.0 / 240.0, 0.08) } else { 1.0 / 60.0 };
+        if target >= self.caps[i] {
+            self.caps[i] = target;
+            self.vel[i] = 0.0;
+        } else {
+            self.vel[i] = (self.vel[i] + dt * 1.85).min(3.4);
+            self.caps[i] = (self.caps[i] - self.vel[i] * dt).max(target);
+        }
+        self.caps[i] = finite01(self.caps[i]);
+        self.caps[i]
+    }
+}
+
+/// Overlay bars along Now Playing: smoothed heights plus peak caps.
+#[derive(Clone, Debug, Default)]
+pub struct OverlayMeter {
+    shown: [f32; crate::audio::spectrum::BARS],
+    peaks: PeakHold<{ crate::audio::spectrum::BARS }>,
+}
+
+impl OverlayMeter {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn update(&mut self, bars: &[f32], dt: f32, live: bool) {
+        let dt = if dt.is_finite() { dt.clamp(1.0 / 240.0, 0.08) } else { 1.0 / 60.0 };
+        let attack = 1.0 - (-dt * 22.0).exp();
+        let release = 1.0 - (-dt * 6.8).exp();
+        for (i, shown) in self.shown.iter_mut().enumerate() {
+            let raw = bars.get(i).copied().map(finite01).unwrap_or(0.0);
+            let target = if live { raw } else { 0.0 };
+            let k = if target > *shown { attack } else { release };
+            *shown = finite01(*shown + (target - *shown) * k);
+            self.peaks.follow(i, *shown, dt);
+        }
+    }
+
+    pub fn alive(&self) -> bool {
+        self.shown.iter().any(|&v| v > 0.012) || self.peaks.caps.iter().any(|&v| v > 0.012)
+    }
+}
+
+/// Bar geometry that stays inside a narrow phone or a resized window.
+pub fn bar_metrics(width: f32, n: usize, gap: f32, pad: f32) -> (f32, f32, f32) {
+    let n = n.max(1) as f32;
+    let width = if width.is_finite() { width.max(1.0) } else { 1.0 };
+    let pad = if pad.is_finite() { pad.max(0.0).min(width * 0.18) } else { 0.0 };
+    let inner = (width - pad * 2.0).max(1.0);
+    let gap = if gap.is_finite() { gap.max(0.0).min(inner / (n * 3.2)) } else { 0.0 };
+    let w = ((inner - gap * (n - 1.0).max(0.0)) / n).max(0.5);
+    (pad, w, gap)
 }
 
 // ------------------------------------------------------------------ Refined 3DS State
@@ -689,14 +773,13 @@ impl Default for LegacyState {
 }
 
 struct ModernState {
-    peak_caps: [f32; 32],
-    peak_vel: [f32; 32],
+    peaks: PeakHold<32>,
     shockwave: f32,
 }
 
 impl Default for ModernState {
     fn default() -> Self {
-        Self { peak_caps: [0.0; 32], peak_vel: [0.0; 32], shockwave: 0.0 }
+        Self { peaks: PeakHold::default(), shockwave: 0.0 }
     }
 }
 
@@ -832,6 +915,8 @@ pub struct Retro3DSVisualizer {
     modern: ModernState,
     creative: CreativeState,
     legacy: LegacyState,
+    last_track_hash: u64,
+    overlay: OverlayMeter,
 }
 
 impl Default for Retro3DSVisualizer {
@@ -850,6 +935,8 @@ impl Default for Retro3DSVisualizer {
             modern: ModernState::default(),
             creative: CreativeState::default(),
             legacy: LegacyState::default(),
+            last_track_hash: 0,
+            overlay: OverlayMeter::default(),
         }
     }
 }
@@ -875,7 +962,14 @@ impl Retro3DSVisualizer {
         if rect.width() <= 1.0 || rect.height() <= 1.0 {
             return;
         }
-        let dt = dt.clamp(1.0 / 240.0, 0.05);
+        let dt = if dt.is_finite() { dt.clamp(1.0 / 240.0, 0.05) } else { 1.0 / 60.0 };
+        let audio_owned = audio.clone().sanitized();
+        let audio = &audio_owned;
+        if input.track_hash != 0 && input.track_hash != self.last_track_hash {
+            self.last_track_hash = input.track_hash;
+            self.modern.peaks.reset();
+            self.overlay.reset();
+        }
         self.time += dt;
         self.envelopes.update(audio, dt);
 
@@ -974,12 +1068,79 @@ impl Retro3DSVisualizer {
         }
         self.creative.prev_bands = audio.bands;
 
+        // Soft idle wash so a paused or silent track still has a little life.
+        if audio.energy < 0.08 {
+            let pulse = 0.04 + 0.03 * (self.time * 1.3).sin().abs();
+            painter.rect_filled(rect, 0.0, palette[0].linear_multiply(pulse * (1.0 - audio.energy * 8.0).clamp(0.0, 1.0)));
+        }
+
         if self.dim_alpha > 0.0 {
             let alpha = (self.dim_alpha.clamp(0.0, 0.85) * 255.0) as u8;
             painter.rect_filled(rect, 0.0, Color32::from_black_alpha(alpha));
         }
 
         paint_vignette(painter, rect);
+    }
+
+    /// Now Playing's bottom bars: smoothed, peak-capped, and fitted to the window.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_overlay_bars(
+        &mut self,
+        painter: &egui::Painter,
+        rect: Rect,
+        bottom: f32,
+        dt: f32,
+        bars: &[f32],
+        live: bool,
+        accent: Color32,
+        palette: [Color32; 3],
+    ) {
+        if rect.width() <= 8.0 || rect.height() <= 8.0 {
+            return;
+        }
+        self.overlay.update(bars, dt, live);
+        let n = crate::audio::spectrum::BARS;
+        let gap = (rect.width() * 0.008).clamp(2.0, 5.0);
+        let (pad, w, gap) = bar_metrics(rect.width(), n, gap, rect.width() * 0.03);
+        let max_h = (rect.height() * 0.20).clamp(18.0, 140.0);
+        let bottom = bottom.clamp(rect.top() + max_h + 4.0, rect.bottom() - 2.0);
+        for i in 0..n {
+            let v = self.overlay.shown[i];
+            let peak = self.overlay.peaks.caps[i];
+            let h = (v * max_h).max(2.0);
+            let x = rect.left() + pad + i as f32 * (w + gap);
+            let x1 = (x + w).min(rect.right() - pad * 0.25);
+            if x1 <= x {
+                continue;
+            }
+            let top = bottom - h;
+            let frac = i as f32 / (n - 1).max(1) as f32;
+            let col = if frac < 0.5 { lerp_color(palette[0], accent, 0.35 + frac) } else { lerp_color(accent, palette[2], (frac - 0.5) * 1.4) };
+            painter.rect_filled(Rect::from_min_max(Pos2::new(x - 1.0, top - 2.0), Pos2::new(x1 + 1.0, bottom + 1.0)), (w * 0.4).min(4.0), col.linear_multiply(0.10 + v * 0.12));
+            add_quad_gradient(
+                painter,
+                [Pos2::new(x, top), Pos2::new(x1, top), Pos2::new(x1, bottom), Pos2::new(x, bottom)],
+                [lerp_color(col, Color32::WHITE, 0.28).linear_multiply(0.55 + v * 0.3), lerp_color(col, Color32::WHITE, 0.28).linear_multiply(0.55 + v * 0.3), col.linear_multiply(0.28), col.linear_multiply(0.28)],
+            );
+            let cap_y = (bottom - peak * max_h).clamp(rect.top() + 2.0, bottom);
+            painter.rect_filled(Rect::from_min_max(Pos2::new(x, cap_y - 2.2), Pos2::new(x1, cap_y)), 1.0, lerp_color(col, Color32::WHITE, 0.45).linear_multiply(0.7));
+        }
+    }
+
+    pub fn overlay_alive(&self) -> bool {
+        self.overlay.alive()
+    }
+
+    pub fn reset_track_fx(&mut self) {
+        self.modern.peaks.reset();
+        self.overlay.reset();
+    }
+
+    pub fn note_track(&mut self, hash: u64) {
+        if hash != 0 && hash != self.last_track_hash {
+            self.last_track_hash = hash;
+            self.reset_track_fx();
+        }
     }
 
     // -------------------------------------------------------------- Studio / Non-3DS Visualizers
@@ -1074,56 +1235,43 @@ impl Retro3DSVisualizer {
         audio: &AudioFeatures,
         palette: [Color32; 3],
     ) {
-        painter.rect_filled(rect, 0.0, Color32::from_rgb(7, 8, 14));
+        let sky_top = lerp_color(Color32::from_rgb(6, 7, 14), palette[0], 0.08);
+        let sky_bot = lerp_color(Color32::from_rgb(10, 8, 20), palette[1], 0.12);
+        add_quad_gradient(painter, [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()], [sky_top, sky_top, sky_bot, sky_bot]);
         let bars = 32usize;
-        let pad_x = rect.width() * 0.06;
-        let span_w = (rect.width() - pad_x * 2.0).max(100.0);
-        let bw = span_w / bars as f32;
-        let base_y = rect.bottom() - rect.height() * 0.14 + parallax.1 * 18.0;
-        let max_h = rect.height() * 0.62;
-        let seg_h = 8.0_f32;
-        let seg_gap = 3.0_f32;
+        let (pad_x, bw, gap) = bar_metrics(rect.width(), bars, (rect.width() * 0.012).clamp(2.0, 7.0), rect.width() * 0.055);
+        let base_y = (rect.bottom() - rect.height() * 0.13 + parallax.1 * 12.0).clamp(rect.top() + 24.0, rect.bottom() - 8.0);
+        let max_h = (base_y - rect.top() - rect.height() * 0.10).max(18.0);
+        let idle = 0.028 + 0.012 * (self.time * 1.6).sin();
 
         for i in 0..bars {
-            let target = (audio.bands[i] * (0.95 + self.envelopes.kick_punch * 0.25)).clamp(0.03, 1.0);
-            if target >= self.modern.peak_caps[i] {
-                self.modern.peak_caps[i] = target;
-                self.modern.peak_vel[i] = 0.0;
-            } else {
-                self.modern.peak_vel[i] += dt * 1.15;
-                self.modern.peak_caps[i] = (self.modern.peak_caps[i] - self.modern.peak_vel[i] * dt).max(target);
+            let live = finite01(audio.bands[i]).powf(0.86);
+            let floor = idle * (1.0 - audio.energy * 0.85);
+            let target = (live.max(floor) * (0.96 + self.envelopes.kick_punch * 0.18)).clamp(0.0, 1.0);
+            let peak = self.modern.peaks.follow(i, target, dt);
+            let h = (target * max_h).max(2.0);
+            let x0 = (rect.left() + pad_x + i as f32 * (bw + gap) + parallax.0 * 10.0).max(rect.left() + 1.0);
+            let x1 = (x0 + bw).min(rect.right() - 1.0);
+            if x1 <= x0 {
+                continue;
             }
-            let h = target * max_h;
-            let x0 = rect.left() + pad_x + i as f32 * bw + bw * 0.14 + parallax.0 * 14.0;
-            let x1 = rect.left() + pad_x + (i + 1) as f32 * bw - bw * 0.14 + parallax.0 * 14.0;
-            let active_segs = (h / (seg_h + seg_gap)).ceil() as usize;
-            let total_segs = (max_h / (seg_h + seg_gap)).floor() as usize;
-
-            for s in 0..active_segs.min(total_segs) {
-                let frac = s as f32 / total_segs.max(1) as f32;
-                let col = if frac < 0.55 {
-                    lerp_color(palette[0], palette[1], frac / 0.55)
-                } else {
-                    lerp_color(palette[1], palette[2], (frac - 0.55) / 0.45)
-                };
-                let sy1 = base_y - s as f32 * (seg_h + seg_gap);
-                let sy0 = sy1 - seg_h;
-                painter.rect_filled(Rect::from_min_max(Pos2::new(x0, sy0), Pos2::new(x1, sy1)), 1.5, col.linear_multiply(0.92));
+            let top = (base_y - h).max(rect.top() + 2.0);
+            painter.rect_filled(Rect::from_min_max(Pos2::new(x0 - 1.5, top - 3.0), Pos2::new(x1 + 1.5, base_y + 2.0)), (bw * 0.45).min(5.0), palette[i % 3].linear_multiply(0.10 + target * 0.16));
+            let segs = ((h / 7.0).ceil() as usize).clamp(1, 28);
+            for s in 0..segs {
+                let frac = s as f32 / segs.max(1) as f32;
+                let col = if frac < 0.55 { lerp_color(palette[0], palette[1], frac / 0.55) } else { lerp_color(palette[1], palette[2], (frac - 0.55) / 0.45) };
+                let sy1 = base_y - s as f32 * (h / segs as f32);
+                let sy0 = (sy1 - (h / segs as f32) * 0.72).max(top);
+                painter.rect_filled(Rect::from_min_max(Pos2::new(x0, sy0), Pos2::new(x1, sy1)), (bw * 0.28).min(2.4), col.linear_multiply(0.78 + target * 0.2));
             }
-            // Reflection beneath baseline
-            let refl_h = h * 0.22;
-            painter.rect_filled(
-                Rect::from_min_max(Pos2::new(x0, base_y + 4.0), Pos2::new(x1, base_y + 4.0 + refl_h)),
-                1.5,
-                palette[0].linear_multiply(0.16),
-            );
-            // Peak-hold LED cap
-            let cap_y = base_y - self.modern.peak_caps[i] * max_h;
-            painter.rect_filled(
-                Rect::from_min_max(Pos2::new(x0, cap_y - 4.0), Pos2::new(x1, cap_y)),
-                1.0,
-                palette[2].linear_multiply(0.95),
-            );
+            let cap = lerp_color(palette[2], Color32::WHITE, 0.28 + peak * 0.25);
+            let cap_y = (base_y - peak * max_h).clamp(rect.top() + 2.0, base_y);
+            painter.rect_filled(Rect::from_min_max(Pos2::new(x0, cap_y - 3.2), Pos2::new(x1, cap_y)), 1.2, cap.linear_multiply(0.95));
+            let refl_h = (h * 0.20).min(rect.bottom() - base_y - 3.0).max(0.0);
+            if refl_h > 1.0 {
+                painter.rect_filled(Rect::from_min_max(Pos2::new(x0, base_y + 3.0), Pos2::new(x1, base_y + 3.0 + refl_h)), 1.2, palette[0].linear_multiply(0.14));
+            }
         }
     }
 
@@ -3618,5 +3766,62 @@ mod tests {
             }
         });
         out.textures_delta.clear();
+    }
+
+    #[test]
+    fn nan_audio_and_tiny_rects_do_not_panic() {
+        let ctx = egui::Context::default();
+        let mut vis = Retro3DSVisualizer::default();
+        let audio = AudioFeatures { bass: f32::NAN, mid: f32::INFINITY, treble: f32::NEG_INFINITY, energy: f32::NAN, bands: [f32::NAN; 32] };
+        let input = VisualizerInput { track_hash: 7, ..Default::default() };
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for size in [egui::vec2(960.0, 640.0), egui::vec2(360.0, 740.0), egui::vec2(48.0, 32.0)] {
+                let rect = Rect::from_min_size(Pos2::ZERO, size);
+                let painter = ui.painter_at(rect);
+                for preset in VisualizerPreset::ALL {
+                    vis.preset = preset;
+                    vis.update_and_paint_interactive(&painter, rect, 0.016, &input, &audio, NEON_PALETTE);
+                }
+                vis.paint_overlay_bars(&painter, rect, rect.bottom() - 8.0, 0.016, &[f32::NAN; 24], true, NEON_PALETTE[0], NEON_PALETTE);
+            }
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn peak_hold_rises_then_falls_with_gravity() {
+        let mut peaks = PeakHold::<4>::default();
+        assert_eq!(peaks.follow(0, 0.8, 0.016), 0.8);
+        let fallen = peaks.follow(0, 0.1, 0.05);
+        assert!((0.1..0.8).contains(&fallen), "{fallen}");
+        peaks.reset();
+        assert_eq!(peaks.caps[0], 0.0);
+    }
+
+    #[test]
+    fn bar_metrics_stay_inside_narrow_and_wide_windows() {
+        for width in [80.0, 360.0, 1280.0] {
+            let (pad, w, gap) = bar_metrics(width, 24, 4.0, width * 0.03);
+            let used = pad * 2.0 + w * 24.0 + gap * 23.0;
+            assert!(w > 0.0 && used <= width + 0.6, "width={width} pad={pad} w={w} gap={gap} used={used}");
+        }
+    }
+
+    #[test]
+    fn overlay_meter_decays_when_paused() {
+        let mut meter = OverlayMeter::default();
+        meter.update(&[0.8; 24], 0.05, true);
+        assert!(meter.alive());
+        for _ in 0..30 {
+            meter.update(&[0.8; 24], 0.04, false);
+        }
+        assert!(!meter.alive());
+    }
+
+    #[test]
+    fn envelopes_ignore_nan() {
+        let mut env = AudioEnvelopes::default();
+        env.update(&AudioFeatures { bass: f32::NAN, mid: f32::INFINITY, treble: f32::NAN, energy: f32::NAN, bands: [0.0; 32] }, 0.016);
+        assert!(env.kick_punch.is_finite() && env.snare_flash.is_finite() && env.smooth_energy.is_finite());
     }
 }

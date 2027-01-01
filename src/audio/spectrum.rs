@@ -74,6 +74,7 @@ impl Spectrum {
 
     /// One interleaved sample in; every `WINDOW` frames, the bars out to `out`.
     pub fn push(&mut self, s: f32, out: &Bars) {
+        let s = if s.is_finite() { s.clamp(-8.0, 8.0) } else { 0.0 };
         self.frame += s;
         self.channel += 1;
         if self.channel < self.channels {
@@ -92,10 +93,12 @@ impl Spectrum {
         self.frames = 0;
         for ((p, shown), out) in self.power.iter_mut().zip(&mut self.shown).zip(out) {
             // RMS in dB, over the floor, to 0..1; a sine at full scale reads about 1.
-            let db = 10.0 * (*p / WINDOW as f32 * 2.0).max(1e-12).log10();
+            let power = if p.is_finite() { *p } else { 0.0 };
+            let db = 10.0 * (power / WINDOW as f32 * 2.0).max(1e-12).log10();
             let v = ((db + FLOOR_DB) / FLOOR_DB).clamp(0.0, 1.0);
-            let k = if v > *shown { 0.6 } else { 0.15 };
-            *shown += (v - *shown) * k;
+            let shown_now = if shown.is_finite() { *shown } else { 0.0 };
+            let k = if v > shown_now { 0.55 } else { 0.12 };
+            *shown = (shown_now + (v - shown_now) * k).clamp(0.0, 1.0);
             out.store(shown.to_bits(), Ordering::Relaxed);
             *p = 0.0;
         }
@@ -141,5 +144,17 @@ mod tests {
         s.push(1.0, &out);
         (0..48_000).for_each(|_| s.push(0.0, &out));
         assert!(s.bands.iter().all(|b| [b.y1, b.y2].iter().all(|v| *v == 0.0 || v.is_normal())));
+    }
+
+    #[test]
+    fn nan_samples_do_not_poison_the_bars() {
+        let out: Bars = std::array::from_fn(|_| AtomicU32::new(0));
+        let mut s = Spectrum::new(48_000, 1);
+        for _ in 0..WINDOW * 4 {
+            s.push(f32::NAN, &out);
+            s.push(f32::INFINITY, &out);
+        }
+        let bars: [f32; BARS] = std::array::from_fn(|i| f32::from_bits(out[i].load(Ordering::Relaxed)));
+        assert!(bars.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)), "{bars:?}");
     }
 }

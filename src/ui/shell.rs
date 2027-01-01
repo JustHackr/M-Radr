@@ -2392,7 +2392,8 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     let pos = app.seek_drag.unwrap_or(status.position_smooth().as_secs_f32()).min(total.max(0.0));
     if app.active_skin() == super::skin::ActiveSkin::PioneerVfd {
         let dt = ui.input(|i| i.unstable_dt).clamp(0.004, 0.05);
-        let features = app.vis_analyzer.update(&app.audio.status.tap, dt, playing);
+        let ui_time = ui.input(|i| i.time);
+        let features = app.vis_analyzer.update_at(&app.audio.status.tap, dt, playing, Some(ui_time));
         let accent_now = app.accent_color();
         let track_title = track.as_ref().map_or("", |t| t.title.as_str());
         let track_artist = track.as_ref().map(crate::model::Track::artist_line).unwrap_or_default();

@@ -40,10 +40,13 @@ impl Waveform {
     /// How tall each of `n` bars is, side by side along the song: 1 for the loudest.
     pub fn bars(&self, n: usize) -> Vec<f32> {
         let mut bars = spread(&self.moments, n);
-        let loudest = bars.iter().copied().fold(f32::MIN_POSITIVE, f32::max);
+        let loudest = bars.iter().copied().filter(|b| b.is_finite()).fold(f32::MIN_POSITIVE, f32::max);
         // Today's masters are loud from end to end: curved, a verse still stands lower than
         // its chorus.
-        bars.iter_mut().for_each(|b| *b = (*b / loudest).powf(1.5));
+        bars.iter_mut().for_each(|b| {
+            let v = if b.is_finite() { *b } else { 0.0 };
+            *b = (v / loudest).clamp(0.0, 1.0).powf(1.5);
+        });
         bars
     }
 }
@@ -58,7 +61,9 @@ fn spread(values: &[f32], n: usize) -> Vec<f32> {
         .map(|i| {
             let from = (i * len / n).min(len - 1);
             let to = ((i + 1) * len / n).clamp(from + 1, len);
-            values[from..to].iter().sum::<f32>() / (to - from) as f32
+            let slice = &values[from..to];
+            let sum: f32 = slice.iter().copied().map(|v| if v.is_finite() { v } else { 0.0 }).sum();
+            sum / slice.len() as f32
         })
         .collect()
 }
@@ -165,5 +170,12 @@ mod tests {
         assert_eq!(spread(&[0.0, 1.0], 4), [0.0, 0.0, 1.0, 1.0]);
         assert_eq!(spread(&[0.0, 1.0, 1.0, 0.0], 2), [0.5, 0.5]);
         assert!(spread(&[], 3).is_empty());
+    }
+
+    #[test]
+    fn nan_moments_do_not_poison_the_bars() {
+        let wave = Waveform { moments: vec![0.2, f32::NAN, 0.8, f32::INFINITY], secs: 4.0 };
+        let bars = wave.bars(4);
+        assert!(bars.iter().all(|b| b.is_finite() && (0.0..=1.0).contains(b)), "{bars:?}");
     }
 }

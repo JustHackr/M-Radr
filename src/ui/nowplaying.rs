@@ -279,13 +279,19 @@ fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind
             }
         });
         let active_audio = app.playing() && !super::shell::on_phone(app);
-        let audio = app.vis_analyzer.update(&app.audio.status.tap, dt, active_audio);
+        app.vis_analyzer.follow_track(vis_input.track_hash);
+        app.vis_3ds.note_track(vis_input.track_hash);
+        let ui_time = ui.input(|i| i.time);
+        let audio = app.vis_analyzer.update_at(&app.audio.status.tap, dt, active_audio, Some(ui_time));
         let palette = app.active_vis_palette();
         app.vis_3ds.update_and_paint_interactive(&painter, rect, dt, &vis_input, &audio, palette);
         theme::set_behind(Color32::from_gray(((1.0 - app.vis_3ds.dim_alpha) * 48.0).clamp(0.0, 255.0) as u8));
         ctx.data_mut(|d| d.insert_temp(PosterHead::id(), None::<PosterHead>));
-        if app.playing() {
+        // Keep painting while a pause fade is still falling, and while a silent idle pulse is on.
+        if app.playing() || audio.alive() {
             ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
         return;
     }
@@ -464,8 +470,9 @@ fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind
     }
     paint_glow(app, ui, rect, clip, themed);
     // A phone's music isn't heard here: there'd be a row of flat bars.
-    if app.visualizer && app.playing() && app.shown_video().is_none() && !super::shell::on_phone(app) {
-        visualizer(app, &painter, rect);
+    let live = app.playing();
+    if app.visualizer && app.shown_video().is_none() && !super::shell::on_phone(app) && (live || app.vis_3ds.overlay_alive()) {
+        visualizer(app, &painter, rect, live);
         // The bars change every ~21 ms: 30 fps, like the animated layer, without drawing
         // Now playing at the screen's full rate.
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
@@ -474,18 +481,21 @@ fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind
 
 /// Settings › Appearance › Visualizer: a bar per band along the bottom, in the accent
 /// colour, faint enough for the lyrics and art over it.
-fn visualizer(app: &App, painter: &egui::Painter, rect: Rect) {
+fn visualizer(app: &mut App, painter: &egui::Painter, rect: Rect, live: bool) {
     let bars = app.audio.status.spectrum();
+    if let Some(track) = app.current() {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        track.id.hash(&mut h);
+        let hash = h.finish();
+        app.vis_3ds.note_track(hash);
+        app.vis_analyzer.follow_track(hash);
+    }
     // On the content's bottom edge: the player bar covers the backdrop below it.
     let bottom = rect.bottom() - app.np_bar_height();
-    let (gap, max_h) = (4.0, rect.height() * 0.22);
-    let w = (rect.width() - gap * (bars.len() + 1) as f32) / bars.len() as f32;
-    let color = theme::with_alpha(app.accent_color(), 0.35);
-    for (i, v) in bars.iter().enumerate() {
-        let h = (v * max_h).max(2.0);
-        let x = rect.left() + gap + i as f32 * (w + gap);
-        painter.rect_filled(Rect::from_min_max(pos2(x, bottom - h), pos2(x + w, bottom)), w.min(6.0) / 2.0, color);
-    }
+    let dt = 1.0 / 30.0;
+    let palette = app.active_vis_palette();
+    app.vis_3ds.paint_overlay_bars(painter, rect, bottom, dt, &bars, live, app.accent_color(), palette);
 }
 
 /// What Settings › Appearance › Dim bright covers darkens for the white text to read.
