@@ -6,11 +6,18 @@
 //! (Discord rate-limits activity updates) and reconnects every 15 s while Discord is
 //! closed.
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::time::Instant;
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crossbeam_channel::{Receiver, RecvTimeoutError};
+use crossbeam_channel::Sender;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use discord_rich_presence::activity::{Activity, ActivityType, Assets, Button, StatusDisplayType, Timestamps};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use serde::{Deserialize, Serialize};
 
@@ -372,10 +379,17 @@ pub struct Discord {
 
 impl Discord {
     pub fn spawn() -> Option<Self> {
-        let id = std::env::var("YTM_DISCORD_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| CLIENT_ID.to_owned());
-        let (tx, rx) = crossbeam_channel::unbounded();
-        std::thread::Builder::new().name("discord".into()).spawn(move || run(&id, rx)).ok()?;
-        Some(Self { tx })
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            return None;
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let id = std::env::var("YTM_DISCORD_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| CLIENT_ID.to_owned());
+            let (tx, rx) = crossbeam_channel::unbounded();
+            std::thread::Builder::new().name("discord".into()).spawn(move || run(&id, rx)).ok()?;
+            Some(Self { tx })
+        }
     }
 
     /// `None` clears the status (paused / stopped).
@@ -386,6 +400,7 @@ impl Discord {
 
 /// How long until Discord takes another update, `sent` being when the last ones went out,
 /// oldest first and at most `MAX_SENDS` of them.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn wait_to_send(sent: &VecDeque<Instant>, now: Instant) -> Duration {
     match sent.front() {
         Some(&first) if sent.len() >= MAX_SENDS => WINDOW.saturating_sub(now.saturating_duration_since(first)),
@@ -393,6 +408,7 @@ fn wait_to_send(sent: &VecDeque<Instant>, now: Instant) -> Duration {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn run(id: &str, rx: Receiver<Option<Card>>) {
     let mut client: Option<DiscordIpcClient> = None;
     let mut want: Option<Card> = None;
@@ -465,6 +481,7 @@ fn run(id: &str, rx: Receiver<Option<Card>>) {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn activity(c: &Card) -> Activity<'_> {
     let mut a = Activity::new().activity_type(ActivityType::Listening).status_display_type(match c.status {
         Status::Name => StatusDisplayType::Name,
@@ -510,6 +527,7 @@ fn activity(c: &Card) -> Activity<'_> {
 }
 
 /// Discord rejects text fields shorter than 2 or longer than 128 characters.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn field(s: &str) -> String {
     let mut out: String = s.chars().take(128).collect();
     while out.chars().count() < 2 {

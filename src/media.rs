@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
-use souvlaki::{LoopStatus, MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection};
+use souvlaki::{MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
+pub use souvlaki::{LoopStatus, MediaControlEvent, MediaPosition, SeekDirection};
 
 use crate::ui::Repeat;
 

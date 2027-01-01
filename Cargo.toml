@@ -6,14 +6,21 @@ license = "GPL-3.0-only"
 repository = "https://github.com/JustHackr/M-Radr"
 description = "M-Radr — Native YouTube Music client (fork of Aeri) with Mix mode, Audio Visualizers, Custom Skins & Playlist Sync"
 
+[lib]
+name = "ytm_rs"
+crate-type = ["lib", "cdylib"]
+
+[[bin]]
+name = "ytm-rs"
+path = "src/main.rs"
+
 [dependencies]
 anyhow = "1.0.104"
 base64 = "0.22.1"
 bytes = "1.12.1"
 crossbeam-channel = "0.5.17"
 directories = "6.0.0"
-discord-rich-presence = "1.1.0"
-eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "accesskit", "persistence", "wayland", "x11"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "persistence"] }
 egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
 egui_extras = { version = "0.37.0", default-features = false, features = ["image"] }
@@ -23,7 +30,7 @@ localzone = "0.3.1"
 log = "0.4.34"
 memmap2 = "0.9.11"
 raw-window-handle = "0.6"
-reqwest = { version = "0.12", default-features = false, features = ["default-tls", "gzip", "json", "socks"] }
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "socks"] }
 rubato = "5.1.0"
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "symphonia-aac", "symphonia-alac", "symphonia-flac", "symphonia-isomp4", "symphonia-mp3", "symphonia-pcm", "symphonia-wav"] }
 rquickjs = "0.15.0"
@@ -40,15 +47,11 @@ serde_json = "1.0.151"
 serde_yaml_ng = "0.10.0"
 # Listening history: SQLite, built in (no system library).
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
-souvlaki = "0.8.3"
-tao = "0.37.1"
 tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
-wry = "0.57.0"
-rfd = "0.17.2"
 url = "2.5.8"
-# The opt-in renderer: Vulkan, Metal on macOS (renderer.rs).
-wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal"] }
-tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "native-tls"] }
+# The opt-in renderer: Vulkan, Metal on Apple platforms (renderer.rs).
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
 mp4ameta = "0.13.0"
 # Tags of Opus downloads (Vorbis comments in Ogg), and the Ogg pages they are written in.
 lofty = "0.25.5"
@@ -66,8 +69,6 @@ unicode-segmentation = "1.13.3"
 # Japanese lyrics in rōmaji (japanese.rs): a line's words and their readings in context.
 # Its dictionary (IPADIC, 47 MB) is fetched the first time it's needed, not built in.
 lindera = { version = "7.4.2", default-features = false, features = ["mmap"] }
-# System-wide media shortcuts (hotkeys.rs).
-global-hotkey = "0.9"
 # The interface in the listener's language, from locales/, built in (i18n.rs).
 fluent-templates = "0.15.1"
 # The system's languages, for the default one.
@@ -84,8 +85,6 @@ liblzma = { version = "0.4.9", features = ["static"] }
 mdns-sd = "0.22.0"
 # This computer's own addresses, for Aeri Link (aerilink.rs); already here for mdns-sd.
 if-addrs = "0.15.0"
-# Chromecast speakers' control channel is TLS (chromecast.rs); already here for reqwest.
-native-tls = "0.2"
 # AirPlay 2's transient pairing (SRP over RFC 5054's 3072-bit group) and its
 # encryption (airplay/pair.rs).
 num-bigint = "0.4.8"
@@ -138,11 +137,43 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSBitmapImageRep", "NSButton", "NSControl", "NSEvent", "NSGraphics", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSScreen", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSAppleEventDescriptor", "NSAppleEventManager", "NSGeometry", "NSObjCRuntime", "NSProcessInfo", "NSString", "NSUserDefaults"] }
 
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-# The tray icon on Windows and macOS.
-tray-icon = "0.26.1"
+# Desktop-only: window chrome, tray, sign-in webview, OS media keys, Discord, file pickers.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+discord-rich-presence = "1.1.0"
+souvlaki = "0.8.3"
+tao = "0.37.1"
+wry = "0.57.0"
+rfd = "0.17.2"
+global-hotkey = "0.9"
+native-tls = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["default-tls"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["native-tls"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["vulkan", "metal"] }
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "wayland", "x11"] }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+native-tls = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies.openssl]
+version = "0.10"
+features = ["vendored"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["android-native-activity"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["vulkan"] }
+android_logger = "0.15"
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
+# No prebuilt QuickJS bindings for Android; generate them at build time.
+rquickjs = { version = "0.15.0", features = ["bindgen"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+wgpu = { version = "30.0.1", default-features = false, features = ["metal"] }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# The tray icon on Windows and macOS.
+tray-icon = "0.26.1"
 # Recognize song: recording what plays (capture.rs). The version rodio plays through, so
 # there's one cpal in the app; no older than 0.18.2, for its fixed macOS tap (cpal#1123).
 cpal = "0.18.2"

@@ -372,7 +372,7 @@ fn setup(app: &mut App, ui: &mut Ui) {
                         let ctx = ui.ctx().clone();
                         std::thread::spawn(move || {
                             let picked = super::picking(|| {
-                                rfd::FileDialog::new()
+                                crate::dialog::FileDialog::new()
                                     .set_title("Import Playlist File (Apple Music XML, M3U, CSV)")
                                     .add_filter("Playlists", &["xml", "m3u", "m3u8", "csv"])
                                     .pick_file()
