@@ -19,23 +19,28 @@ pub fn pointer_on(resp: &Response) -> bool {
 /// A song's shape as bars along `area`, as tall as it at the loudest and standing on its
 /// bottom, or about its middle: `played` up to that x, `rest` past it, `shown` of the way in.
 pub fn paint_wave(p: &egui::Painter, wave: &crate::waveform::Waveform, area: Rect, align: egui::Align, x: f32, (played, rest): (Color32, Color32), shown: f32) {
-    const STEP: f32 = 4.0;
-    const WIDE: f32 = 2.0;
+    const STEP: f32 = 3.4;
     let n = (area.width() / STEP) as usize;
-    if n == 0 || shown <= 0.0 {
+    if n == 0 || shown <= 0.0 || !area.width().is_finite() || area.width() <= 1.0 {
         return;
     }
     let step = area.width() / n as f32;
+    let wide = (step * 0.62).clamp(1.4, 2.6);
     for (i, tall) in wave.bars(n).into_iter().enumerate() {
-        let left = area.left() + step * i as f32 + (step - WIDE) / 2.0;
-        let size = egui::vec2(WIDE, (area.height() * tall).max(WIDE));
+        let tall = if tall.is_finite() { tall.clamp(0.0, 1.0) } else { 0.0 };
+        let left = area.left() + step * i as f32 + (step - wide) / 2.0;
+        let size = egui::vec2(wide, (area.height() * tall).max(wide * 0.7));
         let bar = match align {
-            egui::Align::Center => Rect::from_center_size(egui::pos2(left + WIDE / 2.0, area.center().y), size),
+            egui::Align::Center => Rect::from_center_size(egui::pos2(left + wide / 2.0, area.center().y), size),
             _ => Rect::from_min_size(egui::pos2(left, area.bottom() - size.y), size),
         };
         // The one being played fills as it goes.
-        let c = theme::lerp_color(rest, played, ((x - left) / WIDE).clamp(0.0, 1.0));
-        p.rect_filled(bar, WIDE / 2.0, c.gamma_multiply(shown));
+        let c = theme::lerp_color(rest, played, ((x - left) / wide.max(0.5)).clamp(0.0, 1.0));
+        p.rect_filled(bar, wide / 2.0, c.gamma_multiply(shown));
+        if tall > 0.18 {
+            let glow = Rect::from_center_size(bar.center(), bar.size() + egui::vec2(1.6, 1.2));
+            p.rect_filled(glow, wide / 2.0, c.gamma_multiply(shown * 0.16));
+        }
     }
 }
 

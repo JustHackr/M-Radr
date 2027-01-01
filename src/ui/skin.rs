@@ -1323,16 +1323,19 @@ fn paint_oel_graphics(painter: &Painter, ctx: &egui::Context, oel_rect: Rect, mo
         VfdOelMode::Spectrum => {
             let bars = 24;
             let inner = oel_rect.shrink2(vec2(6.0, 4.0));
-            let bw = inner.width() / bars as f32;
+            let (pad, bw, gap) = super::visualizer_3ds::bar_metrics(inner.width(), bars, 1.6, 1.0);
             for b in 0..bars {
-                let mag = if playing { audio.bands[(b * 32) / bars] } else { 0.05 };
+                let src = ((b as f32 + 0.5) * 32.0 / bars as f32) as usize;
+                let mag = if playing { crate::audio::tap::finite01(audio.bands[src.min(31)]).powf(0.86) } else { 0.05 };
                 let h = (mag * inner.height()).max(2.0);
-                let x = inner.left() + b as f32 * bw;
+                let x = inner.left() + pad + b as f32 * (bw + gap);
+                let glow = Rect::from_min_max(pos2(x, inner.bottom() - h - 1.0), pos2(x + bw, inner.bottom()));
+                painter.rect_filled(glow, 1.0, theme::with_alpha(phosphor, 0.18 + mag * 0.2));
                 let seg_h = 3.0;
                 let mut y = inner.bottom() - seg_h;
                 while y >= inner.bottom() - h {
-                    let r = Rect::from_min_max(pos2(x + 1.0, y), pos2(x + bw - 1.5, y + seg_h - 1.0));
-                    painter.rect_filled(r, 0.0, phosphor);
+                    let r = Rect::from_min_max(pos2(x + 0.6, y), pos2(x + bw - 0.6, y + seg_h - 0.8));
+                    painter.rect_filled(r, 0.6, phosphor);
                     y -= seg_h + 1.0;
                 }
             }

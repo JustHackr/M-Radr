@@ -450,50 +450,121 @@ fn analyse(img: &image::RgbImage) -> Look {
         }
         c
     };
-    let palette = extract_palette(&bins, n, readable(accent), mean, colour);
+    let palette = extract_palette(img, mean, colour);
     Look { accent, palette, colour }
 }
 
-fn extract_palette(bins: &[[f32; 5]; HUE_BINS], n: f32, primary: Color32, mean: [f32; 3], colour: f32) -> [Color32; 3] {
-    let mut ranked: Vec<(usize, [f32; 5])> = bins.iter().copied().enumerate().filter(|(_, b)| b[4] / n >= 0.004 && b[3] > 0.0).collect();
-    ranked.sort_by(|a, b| b.1[3].total_cmp(&a.1[3]));
-    let mut chosen_bins: Vec<usize> = Vec::new();
-    let mut colors = Vec::with_capacity(3);
-    colors.push(primary);
-    if let Some((top_bin, _)) = ranked.first() {
-        chosen_bins.push(*top_bin);
+/// Visualizer colours from the cover itself: clusters ranked by how much of the
+/// sleeve they cover, not by how neon a speck is. Missing slots stay on the same
+/// hue as a real cluster (lighter or darker), never a rotated RGB that the art
+/// does not contain.
+fn extract_palette(img: &image::RgbImage, mean: [f32; 3], colour: f32) -> [Color32; 3] {
+    const GREY_BIN: usize = HUE_BINS;
+    let mut bins = [[0.0f32; 4]; HUE_BINS + 1];
+    let mut n = 0.0f32;
+    for p in img.pixels() {
+        let rgb = [p[0] as f32, p[1] as f32, p[2] as f32];
+        let (max, min) = (rgb[0].max(rgb[1]).max(rgb[2]), rgb[0].min(rgb[1]).min(rgb[2]));
+        let chroma = if max > 1.0 { (max - min) / max } else { 0.0 };
+        let bin = if chroma < 0.08 || max < 8.0 {
+            GREY_BIN
+        } else {
+            hue_bin([rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0], max / 255.0, min / 255.0)
+        };
+        for c in 0..3 {
+            bins[bin][c] += rgb[c];
+        }
+        bins[bin][3] += 1.0;
+        n += 1.0;
     }
-    for (idx, bin) in &ranked {
+    n = n.max(1.0);
+
+    // Join a hue with its neighbours so a gradient isn't split into weaker slices.
+    let grouped = |i: usize| {
+        if i == GREY_BIN {
+            return bins[GREY_BIN];
+        }
+        let mut g = [0.0f32; 4];
+        for d in [HUE_BINS - 1, 0, 1] {
+            let src = bins[(i + d) % HUE_BINS];
+            // Only fold a neighbour in when this bin is the local peak, so two
+            // distant hues don't invent a colour between them.
+            if d != 0 && bins[i][3] * 3.0 < src[3] {
+                continue;
+            }
+            for c in 0..4 {
+                g[c] += src[c];
+            }
+        }
+        g
+    };
+
+    let mut ranked: Vec<(usize, [f32; 4])> = (0..=GREY_BIN).map(|i| (i, grouped(i))).filter(|(_, b)| b[3] / n >= 0.035 && b[3] > 0.0).collect();
+    ranked.sort_by(|a, b| b.1[3].total_cmp(&a.1[3]));
+
+    let mut chosen_bins: Vec<usize> = Vec::new();
+    let mut colors: Vec<Color32> = Vec::with_capacity(3);
+    for (idx, bin) in ranked {
         if colors.len() >= 3 {
             break;
         }
         let far = chosen_bins.iter().all(|&b| {
-            let d = (*idx as i32 - b as i32).abs();
-            d.min(HUE_BINS as i32 - d) >= 2
+            if idx == GREY_BIN || b == GREY_BIN {
+                idx != b
+            } else {
+                let d = (idx as i32 - b as i32).abs();
+                d.min(HUE_BINS as i32 - d) >= 2
+            }
         });
-        if far {
-            let col = readable(lift([bin[0] / bin[3] * 255.0, bin[1] / bin[3] * 255.0, bin[2] / bin[3] * 255.0], 3.2));
-            colors.push(col);
-            chosen_bins.push(*idx);
+        if !far {
+            continue;
         }
+        let rgb = [bin[0] / bin[3], bin[1] / bin[3], bin[2] / bin[3]];
+        colors.push(readable_keep_hue(Color32::from_rgb(rgb[0].round() as u8, rgb[1].round() as u8, rgb[2].round() as u8)));
+        chosen_bins.push(idx);
     }
-    if colors.len() < 3 && colour > 0.05 {
-        let base_mean = readable(lift([mean[0] * 255.0, mean[1] * 255.0, mean[2] * 255.0], 2.8));
-        if colors.iter().all(|&c| c != base_mean) {
-            colors.push(base_mean);
-        }
-    }
-    while colors.len() < 3 {
-        let slot = colors.len();
-        let shift = |v: u8, s: f32| (f32::from(v) * s).clamp(24.0, 255.0) as u8;
-        let derived = if slot == 1 {
-            Color32::from_rgb(shift(primary.b(), 0.95), shift(primary.r(), 0.85), shift(primary.g(), 1.05))
+
+    if colors.is_empty() {
+        let fallback = if colour <= 0.0 {
+            let g = (0.299 * mean[0] + 0.587 * mean[1] + 0.114 * mean[2]) * 255.0;
+            Color32::from_gray(g.round().clamp(40.0, 220.0) as u8)
         } else {
-            Color32::from_rgb(shift(primary.g(), 0.9), shift(primary.b(), 1.05), shift(primary.r(), 0.9))
+            Color32::from_rgb((mean[0] * 255.0).round() as u8, (mean[1] * 255.0).round() as u8, (mean[2] * 255.0).round() as u8)
         };
-        colors.push(derived);
+        colors.push(readable_keep_hue(fallback));
+    }
+
+    let base = colors[0];
+    while colors.len() < 3 {
+        let shade = if colors.len() == 1 { 0.72 } else { 1.18 };
+        colors.push(same_hue_shade(base, shade));
     }
     [colors[0], colors[1], colors[2]]
+}
+
+/// Lift a cover colour only when it would disappear on the dark visualizer, and
+/// only by scaling RGB together (or a last wash toward white). Hue stays put.
+fn readable_keep_hue(c: Color32) -> Color32 {
+    let rgb = [c.r(), c.g(), c.b()].map(f32::from);
+    let luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    if luma >= ACCENT_LUMA {
+        return c;
+    }
+    let max = rgb[0].max(rgb[1]).max(rgb[2]).max(1.0);
+    let scale = (ACCENT_LUMA / luma.max(1.0)).min(255.0 / max).min(2.4);
+    let lifted = rgb.map(|v| (v * scale).min(255.0));
+    let lifted_luma = 0.299 * lifted[0] + 0.587 * lifted[1] + 0.114 * lifted[2];
+    if lifted_luma >= ACCENT_LUMA - 1.0 {
+        return Color32::from_rgb(lifted[0].round() as u8, lifted[1].round() as u8, lifted[2].round() as u8);
+    }
+    let t = ((ACCENT_LUMA - lifted_luma) / (255.0 - lifted_luma).max(1.0)).clamp(0.0, 0.45);
+    let washed = lifted.map(|v| v + (255.0 - v) * t);
+    Color32::from_rgb(washed[0].round() as u8, washed[1].round() as u8, washed[2].round() as u8)
+}
+
+fn same_hue_shade(c: Color32, k: f32) -> Color32 {
+    let rgb = [c.r(), c.g(), c.b()].map(|v| (f32::from(v) * k).clamp(18.0, 255.0) as u8);
+    readable_keep_hue(Color32::from_rgb(rgb[0], rgb[1], rgb[2]))
 }
 
 /// Which of [`HUE_BINS`] equal hue sectors a pixel with chroma (`max > min`) falls in.
@@ -952,6 +1023,77 @@ mod tests {
             assert_eq!(readable_dim(shown), 1.0);
         }
         assert_eq!(readable_dim(f32::NAN), 1.0);
+    }
+
+    fn hue_of(c: Color32) -> f32 {
+        let rgb = [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0];
+        let (max, min) = (rgb[0].max(rgb[1]).max(rgb[2]), rgb[0].min(rgb[1]).min(rgb[2]));
+        if max - min < 0.04 {
+            return -1.0;
+        }
+        hue_bin(rgb, max, min) as f32
+    }
+
+    fn near_hue(c: Color32, sample: [u8; 3]) -> bool {
+        let want = hue_of(Color32::from_rgb(sample[0], sample[1], sample[2]));
+        let got = hue_of(c);
+        if want < 0.0 {
+            return got < 0.0;
+        }
+        let d = (got - want).abs();
+        d.min(HUE_BINS as f32 - d) <= 1.0
+    }
+
+    #[test]
+    fn palette_prefers_the_large_cover_colour_over_a_tiny_accent() {
+        // Most of the sleeve is teal; a hot orange speck is loud but tiny.
+        let img = speck([20, 110, 108], [250, 90, 10]);
+        let palette = analyse(&img).palette;
+        assert!(near_hue(palette[0], [20, 110, 108]), "palette {:?}", palette);
+        assert!(palette[0].g() > palette[0].r(), "dominant colour followed the speck: {:?}", palette);
+    }
+
+    #[test]
+    fn two_tone_palette_keeps_both_real_hues() {
+        let img = image::RgbImage::from_fn(64, 64, |x, _| image::Rgb(if x < 32 { [30, 50, 210] } else { [220, 200, 30] }));
+        let palette = analyse(&img).palette;
+        let has_blue = palette.iter().any(|c| near_hue(*c, [30, 50, 210]));
+        let has_yellow = palette.iter().any(|c| near_hue(*c, [220, 200, 30]));
+        assert!(has_blue && has_yellow, "two-tone palette invented a mix: {palette:?}");
+        for c in palette {
+            assert!(near_hue(c, [30, 50, 210]) || near_hue(c, [220, 200, 30]), "unrelated hue {c:?} in {palette:?}");
+        }
+    }
+
+    #[test]
+    fn monochrome_palette_does_not_invent_other_hues() {
+        let img = image::RgbImage::from_pixel(48, 48, image::Rgb([180, 28, 36]));
+        let palette = analyse(&img).palette;
+        for c in palette {
+            assert!(near_hue(c, [180, 28, 36]), "monochrome cover produced {c:?} in {palette:?}");
+            assert!(c.r() > c.g() + 20 && c.r() > c.b() + 20, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn greyscale_palette_stays_neutral() {
+        let img = image::RgbImage::from_fn(48, 48, |_, y| {
+            let g = if y < 24 { 40 } else { 190 };
+            image::Rgb([g, g, g])
+        });
+        let palette = analyse(&img).palette;
+        for c in palette {
+            let (r, g, b) = (c.r() as i32, c.g() as i32, c.b() as i32);
+            assert!((r - g).abs() < 8 && (g - b).abs() < 8, "greyscale palette invented a hue: {palette:?}");
+        }
+    }
+
+    #[test]
+    fn dark_palette_lifts_lightness_without_changing_hue() {
+        let img = image::RgbImage::from_pixel(32, 32, image::Rgb([8, 10, 70]));
+        let palette = analyse(&img).palette;
+        assert!(near_hue(palette[0], [8, 10, 70]), "dark navy hue drifted: {:?}", palette);
+        assert!(luma(palette[0]) >= ACCENT_LUMA - 2.0, "dark navy stayed invisible: {:?}", palette[0]);
     }
 
     #[test]
