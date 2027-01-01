@@ -6,6 +6,10 @@ cd "$root"
 
 target="${IOS_TARGET:-aarch64-apple-ios}"
 rustup target add "$target"
+# rquickjs generates bindings with bindgen; point clang at the iPhone SDK.
+sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-14.0}"
+export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios="--target=arm64-apple-ios --sysroot=${sdk} -miphoneos-version-min=${IPHONEOS_DEPLOYMENT_TARGET}"
 cargo build --release --locked --target "$target" --bin ytm-rs
 
 app="$root/out/Payload/M-Radr.app"

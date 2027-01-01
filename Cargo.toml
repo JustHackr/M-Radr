@@ -155,6 +155,8 @@ eframe = { version = "0.37", default-features = false, features = ["accesskit", 
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
 native-tls = "0.2"
+# No prebuilt QuickJS bindings for Android or iOS; generate them at build time.
+rquickjs = { version = "0.15.0", features = ["bindgen"] }
 
 [target.'cfg(target_os = "android")'.dependencies.openssl]
 version = "0.10"
@@ -165,8 +167,6 @@ eframe = { version = "0.37", default-features = false, features = ["android-nati
 wgpu = { version = "30.0.1", default-features = false, features = ["vulkan"] }
 android_logger = "0.15"
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
-# No prebuilt QuickJS bindings for Android; generate them at build time.
-rquickjs = { version = "0.15.0", features = ["bindgen"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 wgpu = { version = "30.0.1", default-features = false, features = ["metal"] }
